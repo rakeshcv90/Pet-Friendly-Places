@@ -132,4 +132,13 @@ describe('RoadTripRoutesScreen Component', () => {
     expect(getByText('Food')).toBeTruthy();
     expect(getByText('Sleep')).toBeTruthy();
   });
+
+  it('shows the Pet Friendly badge text in white so it is readable on the dark pill', () => {
+    const { getAllByText } = render(
+      <RoadTripRoutesScreen navigation={mockNavigation} route={mockRoute} />
+    );
+    const label = getAllByText('Pet Friendly')[0];
+    const flat = [].concat(label.props.style).flat(Infinity).filter(Boolean);
+    expect(Object.assign({}, ...flat).color).toBe('#FFFFFF');
+  });
 });

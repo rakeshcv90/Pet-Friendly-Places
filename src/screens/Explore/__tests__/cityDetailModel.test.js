@@ -11,6 +11,7 @@ import {
   categoryTaglines,
   readRoutes,
   readNearby,
+  inlineSegments,
 } from '../cityDetailModel';
 
 const L = [
@@ -142,5 +143,51 @@ describe('cityDetailModel', () => {
     expect(readNearby([{ name: 'Agonda' }, { name: 'Palolem', state: 'Goa', verified_count: 3 }], 'Agonda')).toEqual([
       { city: 'Palolem', state: 'Goa', verified: 3 },
     ]);
+  });
+
+  it('builds the road trip card from the routes API fields, as on the website', () => {
+    expect(
+      readRoutes([
+        {
+          slug: 'delhi-to-rishikesh',
+          origin_city: 'Delhi',
+          destination_city: 'Rishikesh',
+          total_distance_km: 250,
+          est_drive_hours: 5.5,
+          stop_count: 6,
+        },
+      ]),
+    ).toEqual([
+      {
+        slug: 'delhi-to-rishikesh',
+        title: 'Delhi \u2192 Rishikesh',
+        subtitle: '',
+        meta: '250 km \u00b7 6 verified stops',
+      },
+    ]);
+    expect(readRoutes([{ slug: 'x', origin_city: 'A', destination_city: 'B', stop_count: 1 }])[0].meta).toBe('1 verified stop');
+  });
+
+  it('splits inline markdown into bold and link segments', () => {
+    expect(inlineSegments('**Cyber Hub:** Dining, see [IMD](https://imd.test/x) now')).toEqual([
+      { text: 'Cyber Hub:', bold: true },
+      { text: ' Dining, see ' },
+      { text: 'IMD', href: 'https://imd.test/x' },
+      { text: ' now' },
+    ]);
+    expect(inlineSegments('plain')).toEqual([{ text: 'plain' }]);
+  });
+
+  it('keeps bullets, bold lead-ins, links and question headings as blocks, with plain body unchanged', () => {
+    const intro = normalizeIntro({
+      thingsToDoMarkdown: 'Intro line.\n\n- **Cyber Hub:** A dining destination.\n- **Museo Camera:** A museum.',
+      faqMarkdown: '## Are they the same?\n\nYes.\n\n---\n\n## Can I go?\n\nSee [IMD](https://imd.test).',
+    });
+    const [things, faq] = intro.sections;
+    expect(things.blocks.map(b => b.type)).toEqual(['text', 'bullet', 'bullet']);
+    expect(things.blocks[1].segments[0]).toEqual({ text: 'Cyber Hub:', bold: true });
+    expect(things.body[1]).toBe('\u2022 Cyber Hub: A dining destination.');
+    expect(faq.blocks.map(b => b.type)).toEqual(['heading', 'text', 'heading', 'text']);
+    expect(faq.blocks[3].segments[1]).toEqual({ text: 'IMD', href: 'https://imd.test' });
   });
 });

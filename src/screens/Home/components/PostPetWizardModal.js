@@ -51,6 +51,9 @@ const SEX_OPTIONS = ['Male', 'Female', 'Unknown'];
 const SIZE_OPTIONS = ['Small', 'Medium', 'Large'];
 const DROPDOWN_OPTIONS = ['Unknown', 'Yes', 'No'];
 
+// The rest of the app calls the adoption option 'adopt'; the wizard calls it 'rehome'
+const toEventType = type => (type === 'adopt' ? 'rehome' : type || 'lost');
+
 export const PostPetWizardModal = ({
   visible,
   onClose,
@@ -67,7 +70,7 @@ export const PostPetWizardModal = ({
   const [currentStep, setCurrentStep] = useState(1);
 
   // Step 1: What happened?
-  const [eventType, setEventType] = useState(initialType); // 'lost' | 'found' | 'rehome'
+  const [eventType, setEventType] = useState(toEventType(initialType)); // 'lost' | 'found' | 'rehome'
 
   // Step 2: Which animal?
   const [animal, setAnimal] = useState('dog');
@@ -181,7 +184,7 @@ export const PostPetWizardModal = ({
   useEffect(() => {
     if (visible) {
       setCurrentStep(1);
-      setEventType(initialType || 'lost');
+      setEventType(toEventType(initialType));
       if (!city) {
         setCity(defaultLocation);
       }
@@ -2795,7 +2798,8 @@ const getStyles = isDarkMode =>
       marginBottom: s(6),
     },
     step1CardTextActive: {
-      color: '#FFFFFF',
+      // The selected card has a light tint in light mode, so white text would vanish on it
+      color: isDarkMode ? '#FFFFFF' : '#1F1147',
       fontWeight: '800',
     },
     cardTypePill: {

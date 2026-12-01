@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, fireEvent } from '@testing-library/react-native';
-import { CityDetail } from '../CityDetail';
+import { render, fireEvent, within } from '@testing-library/react-native';
+import { CityDetail, TWO_UP_MIN_WIDTH } from '../CityDetail';
 import { useStore } from '../../../store';
 
 const LISTINGS = [
@@ -27,6 +27,12 @@ const LISTINGS = [
   },
 ];
 
+let mockWidth = 390;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 900, scale: 2, fontScale: 1 }),
+}));
+
 jest.mock('../../../hooks/useDiscovery', () => ({
   resolveImageUrl: url => (url ? `https://cdn.test${url}` : ''),
   useDiscoveryCities: () => ({ data: [] }),
@@ -35,6 +41,8 @@ jest.mock('../../../hooks/useDiscovery', () => ({
     data: {
       title: 'Pet-Friendly Places in Agonda',
       cityIntroMarkdown: 'Agonda is both a village and a beach destination in Canacona taluka.',
+      thingsToDoMarkdown:
+        'Plan ahead.\n\n- **Cyber Hub:** A dining destination.\n- See [IMD](https://imd.test/x).',
       bestTimeToVisitMarkdown: 'November to March is the best time for dogs.',
     },
   }),
@@ -60,7 +68,35 @@ const setup = dark => {
   return render(<CityDetail navigation={navigation} route={route} />);
 };
 
-afterEach(() => useStore.setState({ isDarkMode: false }));
+afterEach(() => {
+  useStore.setState({ isDarkMode: false });
+  mockWidth = 390;
+});
+
+describe('CityDetail layout', () => {
+  it('lists the places one per row on a phone', () => {
+    const { queryByTestId, getByTestId } = setup(false);
+    expect(queryByTestId('city-places-grid')).toBeNull();
+    expect(getByTestId('city-place-0')).toBeTruthy();
+  });
+
+  it('lists the places two per row on a tablet, all shown and openable', () => {
+    mockWidth = TWO_UP_MIN_WIDTH + 200;
+    const { getByTestId } = setup(false);
+    expect(getByTestId('city-places-grid')).toBeTruthy();
+    expect(getByTestId('city-place-0')).toBeTruthy();
+    expect(getByTestId('city-place-1')).toBeTruthy();
+    fireEvent.press(getByTestId('city-place-1'));
+    expect(navigation.navigate).toHaveBeenCalledWith('ListingDetailScreen', expect.anything());
+  });
+
+  it('lets a category tile grow with its name instead of cutting it', () => {
+    const { getByTestId } = setup(false);
+    const tile = style(getByTestId('city-category-all'));
+    expect(tile.width).toBeUndefined();
+    expect(tile.minWidth).toBeGreaterThan(0);
+  });
+});
 
 describe('CityDetail in dark mode', () => {
   it('has a dark page behind everything', () => {
@@ -80,6 +116,18 @@ describe('CityDetail in dark mode', () => {
     expect(card.backgroundColor).toBe('#1A0B30');
     expect(card.borderBottomColor).toBe('#4C1D95');
     expect(card.borderBottomWidth).toBeGreaterThan(card.borderLeftWidth);
+  });
+
+  it('keeps the Local guide card as an icon beside the text, not a stretched bar', () => {
+    const { getByTestId } = setup(false);
+    const card = getByTestId('city-guide');
+    const row = style(card);
+    expect(row.flexDirection).toBe('row');
+    expect(row.marginTop).toBeGreaterThan(0);
+    // the first child is the gradient icon: a small fixed square
+    const icon = style(card.children[0]);
+    expect(icon.width).toBeGreaterThan(0);
+    expect(icon.width).toBe(icon.height);
   });
 
   it('keeps the guide card white in light mode', () => {
@@ -168,5 +216,26 @@ describe('CityDetail in dark mode', () => {
     useStore.setState({ isDarkMode: true });
     view.rerender(<CityDetail navigation={navigation} route={route} />);
     expect(style(view.getByTestId('city-container')).backgroundColor).toBe('#0F071D');
+  });
+});
+
+describe('CityDetail guide sections', () => {
+  it('shows bold lead-ins, bullets and links like the website', () => {
+    const { getByTestId } = render(<CityDetail navigation={navigation} route={{ params: { city: 'Agonda', state: 'Goa' } }} />);
+    const card = getByTestId('city-section-things_to_do');
+    expect(within(card).getByText('Things to do')).toBeTruthy();
+    expect(within(card).getByText('Cyber Hub:')).toBeTruthy();
+    // the bold lead-in is styled apart from the rest of the line
+    const bold = Object.assign({}, ...[].concat(within(card).getByText('Cyber Hub:').props.style).flat(Infinity).filter(Boolean));
+    expect(bold.fontFamily).toBeTruthy();
+    expect(bold.color).toBe('#1A0B2E');
+    // markdown marks never reach the screen
+    expect(within(card).queryByText(/\*\*|\]\(/)).toBeNull();
+    // links open
+    const Linking = require('react-native').Linking;
+    const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+    fireEvent.press(within(card).getByText('IMD'));
+    expect(spy).toHaveBeenCalledWith('https://imd.test/x');
+    spy.mockRestore();
   });
 });

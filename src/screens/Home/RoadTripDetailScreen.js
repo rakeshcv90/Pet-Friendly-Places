@@ -84,7 +84,8 @@ export const RoadTripDetailScreen = ({ navigation, route }) => {
     // 2. Intermediate Verified Highway Pit Stops
     stops.forEach((item, idx) => {
       list.push({
-        id: item.sequenceOrder || `stop-${idx}`,
+        // sequenceOrder is not unique in the API (two stops can both be 4), so the index is part of the id
+        id: `stop-${idx}-${item.sequenceOrder ?? ''}`,
         isStop: true,
         originalItem: item,
         title: item.listing?.name || `Pit Stop ${idx + 1}`,
@@ -833,7 +834,7 @@ export const RoadTripDetailScreen = ({ navigation, route }) => {
                 const distKm = stopItem.distanceFromOriginKm || 0;
 
                 return (
-                  <View key={stopItem.sequenceOrder || index} style={styles.timelineRow}>
+                  <View key={`${index}-${stopItem.sequenceOrder ?? ''}`} style={styles.timelineRow}>
                     {/* Numbered Circle Node on the rail */}
                     <View style={styles.timelineNodeCol}>
                       <View

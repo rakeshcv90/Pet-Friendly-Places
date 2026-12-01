@@ -256,7 +256,8 @@ export const UrbaniaCalendar = ({
 
 const CELL = `${100 / 7}%`;
 const CIRCLE = s(34);
-const ROW = s(50);
+// A row is the day circle, its two-point gap and the availability dot: no more, so the rows sit close
+export const ROW = s(44);
 
 const styles = StyleSheet.create({
   card: {
@@ -310,7 +311,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: CELL, height: ROW, justifyContent: 'flex-start', paddingTop: s(2) },
   press: { alignItems: 'center' },
-  slot: { height: s(11), alignItems: 'center', justifyContent: 'center' },
+  slot: { height: s(8), alignItems: 'center', justifyContent: 'center' },
   circle: {
     width: CIRCLE,
     height: CIRCLE,

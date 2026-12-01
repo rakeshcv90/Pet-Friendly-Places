@@ -9,6 +9,7 @@ import {
   Animated,
   Pressable,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage, { prefetchImages } from '../../components/common/FastImage';
@@ -139,7 +140,12 @@ const toPlace = item => {
 };
 
 // ── 4. Place Card Component ──
-const SearchPlaceCard = ({ place, onPress }) => {
+// From this window width (a tablet, or a foldable opened up) the results show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(15);
+const COLUMN_GAP = s(14);
+
+const SearchPlaceCard = ({ place, onPress, twoUp = false }) => {
   const heartScale = useRef(new Animated.Value(1)).current;
   // The heart saves the place to the account (POST / DELETE /accounts/me/saved/{id})
   const { saved: isLiked, toggle } = useSavePlace(place.id, {
@@ -198,7 +204,11 @@ const SearchPlaceCard = ({ place, onPress }) => {
       activeScale={0.98}
       onPress={onPress}
       testID={`search-place-${place.slug}`}
-      style={[styles.cardContainer, isDarkMode && styles.cardContainerDark]}>
+      style={[
+        styles.cardContainer,
+        isDarkMode && styles.cardContainerDark,
+        twoUp && styles.cardContainerTwoUp,
+      ]}>
       {/* Top Image Container */}
       <View style={[styles.imageWrapper, isDarkMode && styles.imageWrapperDark]}>
         <FastImage
@@ -390,14 +400,24 @@ export const SearchScreen = ({ navigation, route }) => {
     useNativeDriver: true,
   });
 
+  // One card per row on a phone, two on a tablet. A cell has a fixed width, so a last odd card keeps
+  // the width of the others instead of stretching across the row.
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = windowWidth >= TWO_UP_MIN_WIDTH ? 2 : 1;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
+
   const renderPlace = useCallback(
-    ({ item }) => (
-      <SearchPlaceCard
-        place={item}
-        onPress={() => navigation?.navigate?.('ListingDetailScreen', { slug: item.slug })}
-      />
-    ),
-    [navigation],
+    ({ item }) => {
+      const card = (
+        <SearchPlaceCard
+          place={item}
+          twoUp={numColumns === 2}
+          onPress={() => navigation?.navigate?.('ListingDetailScreen', { slug: item.slug })}
+        />
+      );
+      return numColumns === 2 ? <View style={{ width: cellWidth }}>{card}</View> : card;
+    },
+    [navigation, numColumns, cellWidth],
   );
 
   // User & location
@@ -602,6 +622,10 @@ export const SearchScreen = ({ navigation, route }) => {
         scrollEventThrottle={16}
         onScroll={handleScroll}
         data={isLoading ? [] : places}
+        // numColumns cannot change on a live list, so a new key rebuilds it when the window changes
+        key={`search-cols-${numColumns}`}
+        numColumns={numColumns}
+        columnWrapperStyle={numColumns === 2 ? styles.columnRow : undefined}
         keyExtractor={item => String(item.id)}
         renderItem={renderPlace}
         onEndReached={loadMore}
@@ -1309,6 +1333,16 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.09,
     shadowRadius: 18,
     elevation: 4,
+  },
+  // Tablet: two cards per row. The cell sets the width, so the card drops its side margins.
+  cardContainerTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
+  },
+  columnRow: {
+    paddingHorizontal: s(15),
+    gap: s(14),
+    alignItems: 'stretch',
   },
   imageWrapper: {
     width: '100%',

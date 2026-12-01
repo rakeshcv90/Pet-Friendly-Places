@@ -1,6 +1,12 @@
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
-import { TravelStoryScreen } from '../TravelStoryScreen';
+import { TravelStoryScreen, TWO_UP_MIN_WIDTH } from '../TravelStoryScreen';
+
+let mockWidth = 390;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 900, scale: 2, fontScale: 1 }),
+}));
 
 const mockNavigation = {
   goBack: jest.fn(),
@@ -98,6 +104,29 @@ jest.mock('../../../hooks/useDiscovery', () => ({
 describe('TravelStoryScreen Component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWidth = 390;
+  });
+
+  it('lists the latest stories one per row on a phone', () => {
+    const { queryByTestId } = render(
+      <TravelStoryScreen navigation={mockNavigation} route={mockRoute} />
+    );
+    expect(queryByTestId('stories-grid')).toBeNull();
+  });
+
+  it('lists the latest stories two per row on a tablet, all shown and openable', () => {
+    mockWidth = TWO_UP_MIN_WIDTH + 200;
+    const { getByTestId, getByText } = render(
+      <TravelStoryScreen navigation={mockNavigation} route={mockRoute} />
+    );
+    expect(getByTestId('stories-grid')).toBeTruthy();
+    expect(getByText(/Apple on the Goa Express/)).toBeTruthy();
+
+    fireEvent.press(getByText(/Apple on the Goa Express/));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'StoryDetailScreen',
+      expect.objectContaining({ slug: 'apple-goa-express-first-ac' })
+    );
   });
 
   it('renders top navigation bar and title matching design', () => {

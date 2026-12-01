@@ -9,6 +9,7 @@ import {
   Platform,
   RefreshControl,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage, { prefetchImages } from '../../components/common/FastImage';
@@ -27,111 +28,110 @@ import { AmbientBackground } from './components/AmbientBackground';
 import { storyCoverUrl } from './storyCover';
 
 const formatStory = item => {
-    const cleanBody = (item.body || item.content || item.excerpt || '')
-      .replace(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gi, '\n\n$1\n\n')
-      .replace(/<\/p>/gi, '\n\n')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<[^>]*>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+  const cleanBody = (item.body || item.content || item.excerpt || '')
+    .replace(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gi, '\n\n$1\n\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
-    const readTime = item.estimated_read_minutes
-      ? `${item.estimated_read_minutes} min`
-      : item.drive_hours
-      ? `${item.drive_hours} hr drive`
-      : item.reading_time || '8 min';
+  const readTime = item.estimated_read_minutes
+    ? `${item.estimated_read_minutes} min`
+    : item.drive_hours
+    ? `${item.drive_hours} hr drive`
+    : item.reading_time || '8 min';
 
-    const companions =
-      item.companions_line ||
-      (Array.isArray(item.dogs_involved) && item.dogs_involved.length > 0
-        ? item.dogs_involved.join(' + ')
-        : '') ||
-      item.primary_dog ||
-      item.author_name ||
-      'The Pack';
+  const companions =
+    item.companions_line ||
+    (Array.isArray(item.dogs_involved) && item.dogs_involved.length > 0
+      ? item.dogs_involved.join(' + ')
+      : '') ||
+    item.primary_dog ||
+    item.author_name ||
+    'The Pack';
 
-    const location = item.destination || item.location || 'India';
-    const storyType = item.story_type || (item.km_one_way ? 'Road Trips' : 'Travel Story');
-    const tag = `${storyType.toUpperCase()} • ${readTime.toUpperCase()}`;
+  const location = item.destination || item.location || 'India';
+  const storyType = item.story_type || (item.km_one_way ? 'Road Trips' : 'Travel Story');
+  const tag = `${storyType.toUpperCase()} • ${readTime.toUpperCase()}`;
 
-    let category = 'road_trips';
-    const lowerType = storyType.toLowerCase();
-    const lowerTitle = (item.title || '').toLowerCase();
-    if (
-      lowerType.includes('train') ||
-      lowerTitle.includes('train') ||
-      lowerTitle.includes('express')
-    ) {
-      category = 'train_journeys';
-    } else if (
-      lowerType.includes('water') ||
-      lowerType.includes('nature') ||
-      lowerTitle.includes('lake') ||
-      lowerTitle.includes('ganga') ||
-      lowerTitle.includes('river') ||
-      lowerTitle.includes('water') ||
-      lowerTitle.includes('narmada')
-    ) {
-      category = 'water_play';
-    } else if (
-      lowerType.includes('stay') ||
-      lowerTitle.includes('stay') ||
-      lowerTitle.includes('homestay') ||
-      lowerTitle.includes('cottage')
-    ) {
-      category = 'pet_friendly_stays';
-    }
+  let category = 'road_trips';
+  const lowerType = storyType.toLowerCase();
+  const lowerTitle = (item.title || '').toLowerCase();
+  if (
+    lowerType.includes('train') ||
+    lowerTitle.includes('train') ||
+    lowerTitle.includes('express')
+  ) {
+    category = 'train_journeys';
+  } else if (
+    lowerType.includes('water') ||
+    lowerType.includes('nature') ||
+    lowerTitle.includes('lake') ||
+    lowerTitle.includes('ganga') ||
+    lowerTitle.includes('river') ||
+    lowerTitle.includes('water') ||
+    lowerTitle.includes('narmada')
+  ) {
+    category = 'water_play';
+  } else if (
+    lowerType.includes('stay') ||
+    lowerTitle.includes('stay') ||
+    lowerTitle.includes('homestay') ||
+    lowerTitle.includes('cottage')
+  ) {
+    category = 'pet_friendly_stays';
+  }
 
-    const rawTips =
-      (Array.isArray(item.parent_tips) && item.parent_tips.length > 0 && item.parent_tips) ||
-      (Array.isArray(item.pet_tips) && item.pet_tips.length > 0 && item.pet_tips) ||
-      [];
+  const rawTips =
+    (Array.isArray(item.parent_tips) && item.parent_tips.length > 0 && item.parent_tips) ||
+    (Array.isArray(item.pet_tips) && item.pet_tips.length > 0 && item.pet_tips) ||
+    [];
 
-    const timelineStops =
-      (Array.isArray(item.timeline_stops) &&
-        item.timeline_stops.length > 0 &&
-        item.timeline_stops) ||
-      (Array.isArray(item.timeline_blocks) &&
-        item.timeline_blocks.length > 0 &&
-        item.timeline_blocks) ||
-      [];
+  const timelineStops =
+    (Array.isArray(item.timeline_stops) && item.timeline_stops.length > 0 && item.timeline_stops) ||
+    (Array.isArray(item.timeline_blocks) &&
+      item.timeline_blocks.length > 0 &&
+      item.timeline_blocks) ||
+    [];
 
-    return {
-      id: String(item.id),
-      slug: item.slug || `story-${item.id}`,
-      has_slug: !!item.slug,
-      raw: item,
-      tag,
-      category,
-      title: item.title,
-      location,
-      destination: location,
-      companion: companions,
-      reading_time: readTime,
-      excerpt: item.excerpt || cleanBody.slice(0, 160) + '...',
-      content: cleanBody || item.excerpt,
-      cover_image: resolveImageUrl(storyCoverUrl(item)),
-      tags: Array.isArray(item.tags)
-        ? item.tags
-        : typeof item.tags === 'string'
-        ? [item.tags]
-        : [],
-      story_type: item.story_type || '',
-      dogs_involved: Array.isArray(item.dogs_involved) ? item.dogs_involved : [],
-      pet_tips: rawTips,
-      parent_tips: rawTips,
-      timeline_stops: timelineStops,
-      quick_facts: Array.isArray(item.quick_facts) ? item.quick_facts : [],
-      dog_cards: Array.isArray(item.dog_cards) ? item.dog_cards : [],
-      author_name: item.author_name,
-      trip_cost: item.trip_cost,
-      vehicle: item.vehicle,
-      travel_date: item.travel_date,
-      km_one_way: item.km_one_way,
-    };
+  return {
+    id: String(item.id),
+    slug: item.slug || `story-${item.id}`,
+    has_slug: !!item.slug,
+    raw: item,
+    tag,
+    category,
+    title: item.title,
+    location,
+    destination: location,
+    companion: companions,
+    reading_time: readTime,
+    excerpt: item.excerpt || cleanBody.slice(0, 160) + '...',
+    content: cleanBody || item.excerpt,
+    cover_image: resolveImageUrl(storyCoverUrl(item)),
+    tags: Array.isArray(item.tags) ? item.tags : typeof item.tags === 'string' ? [item.tags] : [],
+    story_type: item.story_type || '',
+    dogs_involved: Array.isArray(item.dogs_involved) ? item.dogs_involved : [],
+    pet_tips: rawTips,
+    parent_tips: rawTips,
+    timeline_stops: timelineStops,
+    quick_facts: Array.isArray(item.quick_facts) ? item.quick_facts : [],
+    dog_cards: Array.isArray(item.dog_cards) ? item.dog_cards : [],
+    author_name: item.author_name,
+    trip_cost: item.trip_cost,
+    vehicle: item.vehicle,
+    travel_date: item.travel_date,
+    km_one_way: item.km_one_way,
+  };
 };
+
+// From this window width (a tablet, or a foldable opened up) the stories show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_PADDING = s(16); // the scroll content's side padding
+const COLUMN_GAP = s(14);
 
 export const TravelStoryScreen = React.memo(function TravelStoryScreen({
   navigation,
@@ -141,6 +141,9 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
 }) {
   const insets = useSafeAreaInsets();
   const isDarkMode = useStore(state => state.isDarkMode);
+  const { width: windowWidth } = useWindowDimensions();
+  const twoUp = windowWidth >= TWO_UP_MIN_WIDTH;
+  const cellWidth = (windowWidth - SIDE_PADDING * 2 - COLUMN_GAP) / 2;
   const scrollY = useRef(new Animated.Value(0)).current;
   const {
     data: apiStoriesData,
@@ -333,7 +336,6 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
     return result;
   }, [allStories, activeCategory, searchQuery]);
 
-
   const openStory = useCallback(
     story => {
       if (!story) {
@@ -347,6 +349,83 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
     [navigation],
   );
 
+  // One story card: one per row on a phone, in a two-column grid on a tablet
+  const renderStoryCard = story => (
+    <BouncyPressable
+      key={story.id}
+      style={[
+        styles.storyItemCard,
+        isDarkMode && styles.storyItemCardDark,
+        twoUp && styles.storyItemCardTwoUp,
+      ]}
+      activeScale={0.97}
+      onPress={() => openStory(story)}>
+      {/* Left: Thumbnail Image */}
+      <View style={[styles.storyThumbnailWrap, isDarkMode && styles.storyThumbnailWrapDark]}>
+        <FastImage
+          source={
+            story.cover_image
+              ? { uri: story.cover_image, priority: FastImage.priority.normal }
+              : images.noimage
+          }
+          defaultSource={images.noimage}
+          alt={story.title || 'Travel story thumbnail'}
+          accessibilityLabel={story.title || 'Travel story thumbnail'}
+          style={styles.storyThumbnailImage}
+          resizeMode={FastImage.resizeMode.cover}
+        />
+      </View>
+
+      {/* Right: Content Column */}
+      <View style={styles.storyCardRight}>
+        <View style={styles.storyTextContent}>
+          <Text style={[styles.storyTagText, isDarkMode && styles.storyTagTextDark]}>
+            {story.tag}
+          </Text>
+          <Text
+            style={[styles.storyItemTitle, isDarkMode && styles.storyItemTitleDark]}
+            numberOfLines={2}
+            ellipsizeMode="tail">
+            {story.title}
+          </Text>
+          <View style={styles.storyLocationRow}>
+            <Ionicons
+              name="location-outline"
+              size={ms(11.5)}
+              color={isDarkMode ? '#94A3B8' : '#737380'}
+            />
+            <Text
+              style={[styles.storyLocationText, isDarkMode && styles.storyLocationTextDark]}
+              numberOfLines={1}>
+              {story.location}
+            </Text>
+          </View>
+        </View>
+
+        {/* Bottom Row: Companion & Compact Next Button */}
+        <View style={styles.storyCardBottomRow}>
+          <View style={styles.companionRow}>
+            <Ionicons
+              name="paw-outline"
+              size={ms(11.5)}
+              color={isDarkMode ? '#A78BFA' : '#737380'}
+            />
+            <Text
+              style={[styles.companionText, isDarkMode && styles.companionTextDark]}
+              numberOfLines={1}>
+              {story.companion || 'The Pack'}
+            </Text>
+          </View>
+
+          {/* Compact Squircle Next Button */}
+          <View style={styles.arrowSquareBtn}>
+            <Ionicons name="arrow-forward" size={ms(13)} color="#FFFFFF" />
+          </View>
+        </View>
+      </View>
+    </BouncyPressable>
+  );
+
   return (
     <View style={[styles.container, isDarkMode && styles.containerDark]}>
       {!hideTopNav && (
@@ -356,7 +435,6 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
         />
       )}
 
-  
       {!hideTopNav && (
         <>
           <AmbientBackground scrollY={scrollY} isDarkMode={isDarkMode} />
@@ -408,7 +486,6 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
         </View>
       )}
 
-  
       <Animated.ScrollView
         style={styles.scrollView}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + s(30) }]}
@@ -426,7 +503,6 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
             colors={['#7C3AED', '#EE2A7B']}
           />
         }>
-       
         <LinearGradient
           colors={
             isDarkMode ? ['#260D4E', '#4C1D95', '#6D28D9'] : ['#2E1065', '#581C87', '#7C3AED']
@@ -465,7 +541,6 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
           </View>
         </LinearGradient>
 
-       
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -605,78 +680,17 @@ export const TravelStoryScreen = React.memo(function TravelStoryScreen({
           ) : null}
 
           {/* List of Latest Stories Cards */}
-          {filteredStories?.map(story => (
-            <BouncyPressable
-              key={story.id}
-              style={[styles.storyItemCard, isDarkMode && styles.storyItemCardDark]}
-              activeScale={0.97}
-              onPress={() => openStory(story)}>
-              {/* Left: Thumbnail Image */}
-              <View
-                style={[styles.storyThumbnailWrap, isDarkMode && styles.storyThumbnailWrapDark]}>
-                <FastImage
-                  source={
-                    story.cover_image
-                      ? { uri: story.cover_image, priority: FastImage.priority.normal }
-                      : images.noimage
-                  }
-                  defaultSource={images.noimage}
-                  alt={story.title || 'Travel story thumbnail'}
-                  accessibilityLabel={story.title || 'Travel story thumbnail'}
-                  style={styles.storyThumbnailImage}
-                  resizeMode={FastImage.resizeMode.cover}
-                />
-              </View>
-
-              {/* Right: Content Column */}
-              <View style={styles.storyCardRight}>
-                <View style={styles.storyTextContent}>
-                  <Text style={[styles.storyTagText, isDarkMode && styles.storyTagTextDark]}>
-                    {story.tag}
-                  </Text>
-                  <Text
-                    style={[styles.storyItemTitle, isDarkMode && styles.storyItemTitleDark]}
-                    numberOfLines={2}
-                    ellipsizeMode="tail">
-                    {story.title}
-                  </Text>
-                  <View style={styles.storyLocationRow}>
-                    <Ionicons
-                      name="location-outline"
-                      size={ms(11.5)}
-                      color={isDarkMode ? '#94A3B8' : '#737380'}
-                    />
-                    <Text
-                      style={[styles.storyLocationText, isDarkMode && styles.storyLocationTextDark]}
-                      numberOfLines={1}>
-                      {story.location}
-                    </Text>
-                  </View>
+          {twoUp ? (
+            <View testID="stories-grid" style={styles.storiesGrid}>
+              {filteredStories.map(story => (
+                <View key={story.id} style={{ width: cellWidth }}>
+                  {renderStoryCard(story)}
                 </View>
-
-                {/* Bottom Row: Companion & Compact Next Button */}
-                <View style={styles.storyCardBottomRow}>
-                  <View style={styles.companionRow}>
-                    <Ionicons
-                      name="paw-outline"
-                      size={ms(11.5)}
-                      color={isDarkMode ? '#A78BFA' : '#737380'}
-                    />
-                    <Text
-                      style={[styles.companionText, isDarkMode && styles.companionTextDark]}
-                      numberOfLines={1}>
-                      {story.companion || 'The Pack'}
-                    </Text>
-                  </View>
-
-                  {/* Compact Squircle Next Button */}
-                  <View style={styles.arrowSquareBtn}>
-                    <Ionicons name="arrow-forward" size={ms(13)} color="#FFFFFF" />
-                  </View>
-                </View>
-              </View>
-            </BouncyPressable>
-          ))}
+              ))}
+            </View>
+          ) : (
+            filteredStories?.map(story => renderStoryCard(story))
+          )}
         </View>
 
         {/* ── 6. Section: Meet Your Storytellers ── */}
@@ -1190,6 +1204,16 @@ const styles = StyleSheet.create({
   },
 
   /* ── 5. Latest Stories Card ── */
+  // Tablet: two stories per row. The cell sets the width, so the card fills it.
+  storiesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: s(14),
+    alignItems: 'stretch',
+  },
+  storyItemCardTwoUp: {
+    flex: 1,
+  },
   storyItemCard: {
     flexDirection: 'row',
     alignItems: 'center',

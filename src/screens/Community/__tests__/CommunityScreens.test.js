@@ -1,7 +1,13 @@
 import React from 'react';
 import { RefreshControl } from 'react-native';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
-import { CommunityDetailScreen } from '../CommunityDetailScreen';
+import { CommunityDetailScreen, TWO_UP_MIN_WIDTH } from '../CommunityDetailScreen';
+
+let mockWidth = 390;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 900, scale: 2, fontScale: 1 }),
+}));
 import { PostDetailScreen } from '../PostDetailScreen';
 import { useStore } from '../../../store';
 import { removeItem, STORAGE_KEYS } from '../../../services/storage/storage';
@@ -44,6 +50,7 @@ jest.mock('../../../hooks/useDiscovery', () => ({
 
 describe('CommunityDetailScreen', () => {
   beforeEach(() => {
+    mockWidth = 390;
     jest.clearAllMocks();
     mockCommunities.mockReturnValue({ data: undefined });
     mockMembership.mockReturnValue({
@@ -92,6 +99,73 @@ describe('CommunityDetailScreen', () => {
     expect(getByText('Members')).toBeTruthy();
     expect(getByText('Train travel Bangalore to Mumbai with a dog?')).toBeTruthy();
     expect(getByText('✓ Expert')).toBeTruthy();
+  });
+
+  it('shows one post per row on a phone', () => {
+    const { UNSAFE_getByType } = render(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    const { FlatList } = require('react-native');
+    expect(UNSAFE_getByType(FlatList).props.numColumns).toBe(1);
+  });
+
+  it('shows two posts per row on a tablet, all still shown and openable', () => {
+    mockWidth = TWO_UP_MIN_WIDTH + 200;
+    const { UNSAFE_getByType, getByText } = render(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    const { FlatList } = require('react-native');
+    const list = UNSAFE_getByType(FlatList);
+    expect(list.props.numColumns).toBe(2);
+    expect(list.props.columnWrapperStyle).toBeTruthy();
+
+    fireEvent.press(getByText('Train travel Bangalore to Mumbai with a dog?'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'CommunityPostDetailScreen',
+      expect.objectContaining({ slug: 'train-bangalore-mumbai-dog-travel-2025' }),
+    );
+  });
+
+  it('shows a loader at the bottom of the list while the next posts load', () => {
+    const { queryByTestId, getByText, rerender } = render(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    expect(queryByTestId('community-loading-more')).toBeNull();
+
+    mockPostsState.mockReturnValue({
+      ...mockPostsState(),
+      hasNextPage: true,
+      isFetchingNextPage: true,
+    });
+    rerender(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    expect(queryByTestId('community-loading-more')).toBeTruthy();
+    expect(getByText('Loading more posts…')).toBeTruthy();
+  });
+
+  it('asks for the next posts near the bottom, but only once at a time', () => {
+    const fetchNextPage = jest.fn();
+    const state = {
+      ...mockPostsState(),
+      fetchNextPage,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+    };
+    mockPostsState.mockReturnValue(state);
+    const { UNSAFE_getByType, rerender } = render(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    const { FlatList } = require('react-native');
+    UNSAFE_getByType(FlatList).props.onEndReached();
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+
+    mockPostsState.mockReturnValue({ ...state, isFetchingNextPage: true });
+    rerender(
+      <CommunityDetailScreen navigation={mockNavigation} route={{ params: { community: COMMUNITY } }} />,
+    );
+    UNSAFE_getByType(FlatList).props.onEndReached();
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
   it('follows the website layout: hero details, filters and guidelines', () => {

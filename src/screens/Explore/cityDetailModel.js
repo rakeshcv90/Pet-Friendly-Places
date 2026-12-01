@@ -148,6 +148,58 @@ const markdownLine = line => {
   return text ? (bullet ? `\u2022 ${text}` : text) : '';
 };
 
+// Inline markdown as segments, so bold lead-ins ("**Cyber Hub:**") and links can be styled:
+// [{ text, bold?, href? }]
+export const inlineSegments = text => {
+  const out = [];
+  const re = /\*\*([^*]+)\*\*|__([^_]+)__|\[([^\]]+)\]\(([^)\s]*)\)/g;
+  let last = 0;
+  let match = re.exec(text);
+  while (match) {
+    if (match.index > last) {
+      out.push({ text: text.slice(last, match.index) });
+    }
+    if (match[3] !== undefined) {
+      out.push(match[4] ? { text: match[3], href: match[4] } : { text: match[3] });
+    } else {
+      out.push({ text: match[1] || match[2], bold: true });
+    }
+    last = match.index + match[0].length;
+    match = re.exec(text);
+  }
+  if (last < text.length) {
+    out.push({ text: text.slice(last) });
+  }
+  return out.filter(seg => seg.text);
+};
+
+// One markdown line as a block: { type: 'heading' | 'bullet' | 'text', segments }
+const markdownBlock = line => {
+  if (!markdownLine(line)) {
+    return null;
+  }
+  const heading = /^\s*#+\s+(.*)$/.exec(line);
+  if (heading) {
+    return { type: 'heading', segments: inlineSegments(heading[1].trim()) };
+  }
+  const bullet = /^\s*[-*\u2022]\s+(.*)$/.exec(line);
+  if (bullet) {
+    return { type: 'bullet', segments: inlineSegments(bullet[1].trim()) };
+  }
+  return { type: 'text', segments: inlineSegments(line.trim()) };
+};
+
+const readBlocks = raw => {
+  if (Array.isArray(raw)) {
+    return readBody(raw).map(line =>
+      line.startsWith('\u2022 ')
+        ? { type: 'bullet', segments: inlineSegments(line.slice(2)) }
+        : { type: 'text', segments: inlineSegments(line) },
+    );
+  }
+  return stripHtml(raw).split('\n').map(markdownBlock).filter(Boolean);
+};
+
 // Section bodies arrive as markdown / text / HTML, a list of strings, or a list of { title, description }
 const readBody = raw => {
   if (Array.isArray(raw)) {
@@ -176,7 +228,7 @@ export const normalizeIntro = res => {
       .map(name => raw[name])
       .find(v => v !== undefined && v !== null && v !== '');
     const body = readBody(value);
-    return body.length > 0 ? { key, title, icon, body } : null;
+    return body.length > 0 ? { key, title, icon, body, blocks: readBlocks(value) } : null;
   }).filter(Boolean);
   const summary = stripHtml(
     raw.summary || raw.tagline || raw.subtitle || raw.heroDescription || '',
@@ -190,17 +242,31 @@ export const readCover = res => {
   return url ? resolveImageUrl(url) : null;
 };
 
+// The routes API sends origin/destination cities, total_distance_km and stop_count, but no title:
+// the card is "Delhi → Rishikesh" with "250 km · 6 verified stops", as on the website
 export const readRoutes = res =>
   asArray(res)
     .filter(r => r?.slug)
-    .map(r => ({
-      slug: r.slug,
-      title: r.title || r.name,
-      subtitle: [r.origin_city || r.start_city, r.destination_city].filter(Boolean).join(' to '),
-      meta: [r.distance_km ? `${r.distance_km} km` : '', r.duration || r.duration_label || '']
-        .filter(Boolean)
-        .join(' · '),
-    }));
+    .map(r => {
+      const origin = r.origin_city || r.start_city;
+      const destination = r.destination_city;
+      const explicitTitle = r.title || r.name;
+      const km = r.distance_km || r.total_distance_km;
+      const stops = Number(r.stop_count ?? r.verified_stops ?? r.stops_count);
+      return {
+        slug: r.slug,
+        title: explicitTitle || [origin, destination].filter(Boolean).join(' \u2192 '),
+        // With no title of its own, the cities already make up the title, so do not repeat them
+        subtitle: explicitTitle ? [origin, destination].filter(Boolean).join(' to ') : '',
+        meta: [
+          km ? `${km} km` : '',
+          r.duration || r.duration_label || '',
+          stops > 0 ? `${stops} verified ${stops === 1 ? 'stop' : 'stops'}` : '',
+        ]
+          .filter(Boolean)
+          .join(' \u00b7 '),
+      };
+    });
 
 export const readNearby = (res, currentCity) =>
   asArray(res)

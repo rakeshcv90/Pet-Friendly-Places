@@ -1,6 +1,12 @@
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
-import { GuidesScreen } from '../GuidesScreen';
+import { GuidesScreen, TWO_UP_MIN_WIDTH } from '../GuidesScreen';
+
+let mockWidth = 390;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 900, scale: 2, fontScale: 1 }),
+}));
 
 const mockFetchNextPage = jest.fn();
 
@@ -80,6 +86,31 @@ const mockNavigation = {
 };
 
 describe('GuidesScreen', () => {
+  beforeEach(() => {
+    mockWidth = 390;
+  });
+
+  it('lists the guides one per row on a phone', () => {
+    const { queryByTestId, getByText } = render(<GuidesScreen navigation={mockNavigation} />);
+    expect(queryByTestId('guides-grid')).toBeNull();
+    expect(getByText('Animal Shelters & Rescue Helplines Across India')).toBeTruthy();
+  });
+
+  it('lists the guides two per row on a tablet, all still shown and openable', () => {
+    mockWidth = TWO_UP_MIN_WIDTH + 200;
+    const { getByTestId, getByText } = render(<GuidesScreen navigation={mockNavigation} />);
+    expect(getByTestId('guides-grid')).toBeTruthy();
+    expect(getByText('Animal Shelters & Rescue Helplines Across India')).toBeTruthy();
+    expect(
+      getByText('Dog Friendly Lake Near Delhi NCR - Panikot Lake, Faridabad (Hidden Gem)'),
+    ).toBeTruthy();
+    fireEvent.press(getByText('Animal Shelters & Rescue Helplines Across India'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'GuideDetailScreen',
+      expect.anything(),
+    );
+  });
+
   it('renders web information with app design header, stats, and real guides', () => {
     const { getByPlaceholderText, getByText } = render(
       <GuidesScreen navigation={mockNavigation} />,

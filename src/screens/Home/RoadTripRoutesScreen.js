@@ -1160,7 +1160,7 @@ const styles = StyleSheet.create({
   petFriendlyBadgeText: {
     fontSize: s(9.5),
     fontFamily: theme.typography.fontFamily.bold,
-    color: 'rgbargb(59, 16, 143)',
+    color: '#FFFFFF',
     letterSpacing: 0.2,
   },
 

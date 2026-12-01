@@ -1,7 +1,13 @@
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
-import { SearchScreen } from '../SearchScreen';
+import { SearchScreen, TWO_UP_MIN_WIDTH } from '../SearchScreen';
 import { useInfiniteListings } from '../../../hooks/useDiscovery';
+
+let mockWidth = 390;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 900, scale: 2, fontScale: 1 }),
+}));
 
 jest.mock('../../../hooks/useDiscovery', () => ({
   useInfiniteListings: jest.fn(),
@@ -37,7 +43,38 @@ describe('SearchScreen list', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWidth = 390;
     useInfiniteListings.mockReturnValue(baseQuery);
+  });
+
+  const twoItems = () =>
+    useInfiniteListings.mockReturnValue({
+      ...baseQuery,
+      data: { pages: [{ items: [makeItem(1), makeItem(2), makeItem(3)], total: 3 }] },
+    });
+
+  it('shows one card per row on a phone', () => {
+    twoItems();
+    const { UNSAFE_getByType } = render(
+      <SearchScreen navigation={navigation} route={{ params: {} }} />,
+    );
+    const { FlatList } = require('react-native');
+    expect(UNSAFE_getByType(FlatList).props.numColumns).toBe(1);
+  });
+
+  it('shows two cards per row on a tablet, with every place still listed', () => {
+    mockWidth = TWO_UP_MIN_WIDTH + 200;
+    twoItems();
+    const { UNSAFE_getByType, getByText } = render(
+      <SearchScreen navigation={navigation} route={{ params: {} }} />,
+    );
+    const { FlatList } = require('react-native');
+    const list = UNSAFE_getByType(FlatList);
+    expect(list.props.numColumns).toBe(2);
+    expect(list.props.columnWrapperStyle).toBeTruthy();
+    ['Place 1', 'Place 2', 'Place 3'].forEach(name => expect(getByText(name)).toBeTruthy());
+    fireEvent.press(getByText('Place 2'));
+    expect(navigation.navigate).toHaveBeenCalledWith('ListingDetailScreen', { slug: 'place-2' });
   });
 
   it('renders the results as a virtualized list and opens a place', () => {

@@ -351,6 +351,13 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: s(14),
   },
+  // Tablet: six categories across, packed from the left so a short last row does not spread out
+  categoriesGridWide: {
+    justifyContent: 'flex-start',
+  },
+  categoryColWide: {
+    width: `${100 / 6}%`,
+  },
   categoryCol: {
     width: '23%',
     alignItems: 'center',
@@ -577,6 +584,19 @@ export const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 7,
   },
+  // Tablet: two Tails Verified cards share one row
+  tailsRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    marginHorizontal: s(15),
+    marginBottom: s(26),
+    gap: s(14),
+  },
+  tailsCardTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
+    marginBottom: 0,
+  },
   tailsImageContainer: {
     height: s(182),
     width: '100%',
@@ -732,6 +752,36 @@ export const styles = StyleSheet.create({
   },
 
   /* ── 7. Recently verified near you ── */
+  // Tablet: two Recently verified cards share one row
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    marginHorizontal: s(15),
+    marginBottom: s(26),
+    gap: s(14),
+  },
+  // The wrapper takes half the row (flex 1), the card inside fills it with no margins of its own
+  recentWrapTwoUp: {
+    flex: 1,
+  },
+  recentCardTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
+    marginBottom: 0,
+    // Both cards share one row height. Photo and text start at the top of the card, not floating in
+    // the middle of the taller one.
+    alignItems: 'flex-start',
+  },
+  // The text column fills the card's height, and the Verified / Pet Friendly pills sit at its bottom,
+  // so a shorter card lines up with its taller neighbour
+  recentInfoTwoUp: {
+    alignSelf: 'stretch',
+    justifyContent: 'flex-start',
+  },
+  recentAmenitiesTwoUp: {
+    marginTop: 'auto',
+    paddingTop: s(8),
+  },
   recentCompactCard: {
     marginHorizontal: s(15),
     marginBottom: s(26),
@@ -763,6 +813,8 @@ export const styles = StyleSheet.create({
   },
   recentInfoContainer: {
     flex: 1,
+    // lets the column shrink below its text, so a long name or area is cut with "…" inside the card
+    minWidth: 0,
     marginLeft: s(12),
     justifyContent: 'center',
   },

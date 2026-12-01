@@ -7,6 +7,7 @@ import {
   TextInput,
   RefreshControl,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage from '../../components/common/FastImage';
@@ -295,7 +296,12 @@ const normalizeArticle = article => {
 };
 
 /** One guide row. Memoised so typing in search or an image error never re-renders the whole list. */
-const GuideCard = React.memo(function GuideCard({ guide, isDarkMode, onOpen }) {
+// From this window width (a tablet, or a foldable opened up) the guides show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(15);
+const COLUMN_GAP = s(14);
+
+const GuideCard = React.memo(function GuideCard({ guide, isDarkMode, onOpen, twoUp = false }) {
   const [imageFailed, setImageFailed] = useState(false);
   const imageSource = useMemo(
     () =>
@@ -307,7 +313,11 @@ const GuideCard = React.memo(function GuideCard({ guide, isDarkMode, onOpen }) {
 
   return (
     <BouncyPressable
-      style={[styles.guideCardRow, isDarkMode && styles.guideCardRowDark]}
+      style={[
+        styles.guideCardRow,
+        isDarkMode && styles.guideCardRowDark,
+        twoUp && styles.guideCardRowTwoUp,
+      ]}
       activeScale={0.97}
       onPress={() => onOpen(guide)}>
       {/* Left: Thumbnail Image */}
@@ -390,9 +400,31 @@ const GuideCard = React.memo(function GuideCard({ guide, isDarkMode, onOpen }) {
   );
 });
 
+// One guide per row on a phone; two per row on a tablet. A cell has a fixed width, so a last odd card
+// keeps the width of the others instead of stretching across the row.
+const GuideList = ({ guides, twoUp, cellWidth, isDarkMode, onOpen }) => {
+  if (!twoUp) {
+    return guides.map(guide => (
+      <GuideCard key={guide.id} guide={guide} isDarkMode={isDarkMode} onOpen={onOpen} />
+    ));
+  }
+  return (
+    <View testID="guides-grid" style={styles.guidesGrid}>
+      {guides.map(guide => (
+        <View key={guide.id} style={{ width: cellWidth }}>
+          <GuideCard guide={guide} isDarkMode={isDarkMode} onOpen={onOpen} twoUp />
+        </View>
+      ))}
+    </View>
+  );
+};
+
 export const GuidesScreen = React.memo(function GuidesScreen({ navigation, onScroll } = {}) {
   const insets = useSafeAreaInsets();
   const isDarkMode = useStore(state => state.isDarkMode) || false;
+  const { width: windowWidth } = useWindowDimensions();
+  const twoUp = windowWidth >= TWO_UP_MIN_WIDTH;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -546,14 +578,13 @@ export const GuidesScreen = React.memo(function GuidesScreen({ navigation, onScr
             />
           </View>
         ) : (
-          visibleGuides.map(guide => (
-            <GuideCard
-              key={guide.id}
-              guide={guide}
-              isDarkMode={isDarkMode}
-              onOpen={handleOpenGuide}
-            />
-          ))
+          <GuideList
+            guides={visibleGuides}
+            twoUp={twoUp}
+            cellWidth={cellWidth}
+            isDarkMode={isDarkMode}
+            onOpen={handleOpenGuide}
+          />
         )}
 
         {/* ── 6. Pagination & Load More ── */}
@@ -1012,6 +1043,18 @@ const styles = StyleSheet.create({
         elevation: 2,
       },
     }),
+  },
+  // Tablet: two guides per row. The cell sets the width, so the card drops its side margins.
+  guidesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: s(15),
+    columnGap: s(14),
+    alignItems: 'stretch',
+  },
+  guideCardRowTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
   },
   guideCardRowDark: {
     backgroundColor: '#170A2E',

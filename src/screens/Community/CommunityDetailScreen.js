@@ -7,6 +7,7 @@ import {
   StyleSheet,
   RefreshControl,
   StatusBar,
+  useWindowDimensions,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import Feather from 'react-native-vector-icons/Feather';
@@ -65,20 +66,26 @@ const tint = (hex, amount, base = [255, 255, 255]) => {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 };
 
-const PostCard = React.memo(({ post, index, isDarkMode, onOpen }) => {
+// From this window width (a tablet, or a foldable opened up) the posts show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(15);
+const COLUMN_GAP = s(14);
+
+const PostCard = React.memo(({ post, index, isDarkMode, onOpen, twoUp = false }) => {
   const typeStyle = TYPE_STYLES[post.type] || TYPE_STYLES.DISCUSSION;
   const credential = credentialLabel(post.authorVerifiedCredential);
   const avatar = avatarColorsFor(post.authorDisplayName);
   const isHot = post.upvoteCount >= 100;
 
   return (
-    <Enter index={index}>
+    <Enter index={index} style={twoUp && styles.postEnterTwoUp}>
       <BouncyPressable
         activeScale={0.98}
         onPress={() => onOpen(post)}
         style={[
           styles.postCard,
           isDarkMode && styles.postCardDark,
+          twoUp && styles.postCardTwoUp,
           { shadowColor: typeStyle.color },
         ]}>
         <LinearGradient
@@ -161,6 +168,11 @@ export const CommunityDetailScreen = ({ navigation, route }) => {
   const community = route?.params?.community || {};
   const isDarkMode = useStore(state => state.isDarkMode);
   const insets = useSafeAreaInsets();
+  // One post per row on a phone, two on a tablet. A cell has a fixed width, so a last odd card keeps
+  // the width of the others instead of stretching across the row.
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = windowWidth >= TWO_UP_MIN_WIDTH ? 2 : 1;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
   const [filter, setFilter] = useState('ALL');
   const { isMember, memberCount, refetchMembership, isAuthenticated, isPending, toggle } =
     useCommunityMembership(community.slug);
@@ -213,10 +225,15 @@ export const CommunityDetailScreen = ({ navigation, route }) => {
     [navigation],
   );
   const renderPost = useCallback(
-    ({ item, index }) => (
-      <PostCard post={item} index={index} isDarkMode={isDarkMode} onOpen={openPost} />
-    ),
-    [isDarkMode, openPost],
+    ({ item, index }) =>
+      numColumns === 2 ? (
+        <View style={{ width: cellWidth }}>
+          <PostCard post={item} index={index} isDarkMode={isDarkMode} onOpen={openPost} twoUp />
+        </View>
+      ) : (
+        <PostCard post={item} index={index} isDarkMode={isDarkMode} onOpen={openPost} />
+      ),
+    [isDarkMode, openPost, numColumns, cellWidth],
   );
   const handleEndReached = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
@@ -422,7 +439,11 @@ export const CommunityDetailScreen = ({ navigation, route }) => {
 
   const renderFooter = () => (
     <View>
-      <Loader visible={!!isFetchingNextPage} title="Loading more posts…" />
+      {isFetchingNextPage ? (
+        <View testID="community-loading-more" style={styles.footerLoader}>
+          <PawLoader label="Loading more posts…" isDarkMode={isDarkMode} />
+        </View>
+      ) : null}
 
       <View style={[styles.ctaCard, isDarkMode && styles.ctaCardDark]}>
         <Text style={styles.ctaEmoji}>{community.icon}</Text>
@@ -481,6 +502,10 @@ export const CommunityDetailScreen = ({ navigation, route }) => {
       <Ionicons name="paw" size={ms(110)} color="rgba(255,79,184,0.05)" style={styles.pawMark} />
 
       <FlatList
+        // numColumns cannot change on a live list, so a new key rebuilds it when the window changes
+        key={`community-cols-${numColumns}`}
+        numColumns={numColumns}
+        columnWrapperStyle={numColumns === 2 ? styles.postColumnRow : undefined}
         data={posts}
         keyExtractor={keyOfPost}
         initialNumToRender={6}
@@ -749,6 +774,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 5 },
     elevation: 4,
   },
+  // Tablet: two posts per row. The cell sets the width, so the card drops its side margins.
+  postColumnRow: { paddingHorizontal: s(15), columnGap: s(14), alignItems: 'stretch' },
+  postEnterTwoUp: { flex: 1 },
+  postCardTwoUp: { flex: 1, marginHorizontal: 0 },
   postAccent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: s(5) },
   postCardDark: {
     backgroundColor: '#1E0E38',

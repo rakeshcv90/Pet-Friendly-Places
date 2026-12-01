@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, StatusBar, StyleSheet, Animated, Easing } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Animated,
+  Easing,
+  Linking,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage from '../../components/common/FastImage';
 import LinearGradient from 'react-native-linear-gradient';
@@ -50,7 +60,12 @@ const TACTILE = {
 };
 
 // Springs its children up into place on mount
-const Reveal = ({ delay = 0, children }) => {
+// From this window width (a tablet, or a foldable opened up) the places show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(16);
+const COLUMN_GAP = s(14);
+
+const Reveal = ({ delay = 0, children, style }) => {
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -65,13 +80,16 @@ const Reveal = ({ delay = 0, children }) => {
 
   return (
     <Animated.View
-      style={{
-        opacity: anim,
-        transform: [
-          { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [26, 0] }) },
-          { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
-        ],
-      }}>
+      style={[
+        style,
+        {
+          opacity: anim,
+          transform: [
+            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [26, 0] }) },
+            { scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
+          ],
+        },
+      ]}>
       {children}
     </Animated.View>
   );
@@ -121,11 +139,11 @@ const FloatingGlyph = ({ name, size, style, delay = 0 }) => {
   );
 };
 
-const FavouriteCard = ({ item, index, saved, onToggleSave, onPress, isDarkMode }) => (
-  <Reveal delay={index * 90}>
+const FavouriteCard = ({ item, index, saved, onToggleSave, onPress, isDarkMode, twoUp = false }) => (
+  <Reveal delay={index * 90} style={twoUp && styles.placeRevealTwoUp}>
     <BouncyPressable
       testID={`city-place-${index}`}
-      style={[styles.placeCard, isDarkMode && dark.card]}
+      style={[styles.placeCard, isDarkMode && dark.card, twoUp && styles.placeCardTwoUp]}
       activeScale={0.97}
       onPress={onPress}>
       <View style={[styles.placeImage, isDarkMode && dark.imageBox]}>
@@ -173,10 +191,44 @@ const FavouriteCard = ({ item, index, saved, onToggleSave, onPress, isDarkMode }
   </Reveal>
 );
 
+// One line of a city topic section: a paragraph, a bullet, or a heading (FAQ question). Bold
+// lead-ins ("Cyber Hub:") are highlighted and links open in the browser, as on the website.
+const TopicBlock = ({ block, isDarkMode }) => {
+  const textStyle = [
+    styles.topicText,
+    block.type === 'heading' && styles.topicHeading,
+    isDarkMode && (block.type === 'heading' ? dark.title : dark.topicText),
+  ];
+  const content = block.segments.map((seg, i) => (
+    <Text
+      key={i}
+      style={[
+        seg.bold && [styles.topicBold, isDarkMode && dark.title],
+        seg.href && styles.topicLink,
+      ]}
+      onPress={seg.href ? () => Linking.openURL(seg.href).catch(() => {}) : undefined}>
+      {seg.text}
+    </Text>
+  ));
+
+  if (block.type === 'bullet') {
+    return (
+      <View style={styles.topicBulletRow}>
+        <View style={[styles.topicDot, isDarkMode && dark.topicDot]} />
+        <Text style={[textStyle, styles.topicBulletText]}>{content}</Text>
+      </View>
+    );
+  }
+  return <Text style={textStyle}>{content}</Text>;
+};
+
 export const CityDetail = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const setCurrentLocation = useStore(state => state.setCurrentLocation);
   const isDarkMode = useStore(state => state.isDarkMode) || false;
+  const { width: windowWidth } = useWindowDimensions();
+  const twoUp = windowWidth >= TWO_UP_MIN_WIDTH;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
   const { data: knownCities } = useDiscoveryCities();
   const paramSlug = route?.params?.citySlug;
 
@@ -506,17 +558,31 @@ export const CityDetail = ({ navigation, route }) => {
           </View>
         )}
 
-        {visibleCards.map((item, index) => (
-          <FavouriteCard
-            key={`${activeCategory}-${item.id}`}
-            index={Math.min(index, 4)}
-            item={item}
-            isDarkMode={isDarkMode}
-            saved={!!savedIds[item.id]}
-            onToggleSave={() => toggleSave(item.id)}
-            onPress={() => navigation?.navigate?.('ListingDetailScreen', { slug: item.slug })}
-          />
-        ))}
+        <View testID={twoUp ? 'city-places-grid' : undefined} style={twoUp && styles.placesGrid}>
+          {visibleCards.map((item, index) => {
+            const card = (
+              <FavouriteCard
+                key={`${activeCategory}-${item.id}`}
+                index={Math.min(index, 4)}
+                item={item}
+                isDarkMode={isDarkMode}
+                twoUp={twoUp}
+                saved={!!savedIds[item.id]}
+                onToggleSave={() => toggleSave(item.id)}
+                onPress={() =>
+                  navigation?.navigate?.('ListingDetailScreen', { slug: item.slug })
+                }
+              />
+            );
+            return twoUp ? (
+              <View key={`${activeCategory}-${item.id}`} style={{ width: cellWidth }}>
+                {card}
+              </View>
+            ) : (
+              card
+            );
+          })}
+        </View>
 
         {/* ── Editorial sections ── */}
         {intro.sections.length > 0 && (
@@ -531,21 +597,29 @@ export const CityDetail = ({ navigation, route }) => {
         )}
         {intro.sections.map((section, i) => (
           <Reveal key={section.key} delay={i * 90}>
-            <View style={[styles.noteCard, isDarkMode && dark.card]}>
-              <View style={[styles.noteIcon, isDarkMode && dark.iconBox]}>
-                <Ionicons
-                  name={section.icon}
-                  size={ms(18)}
-                  color={isDarkMode ? '#C4B5FD' : '#7C3AED'}
-                />
+            <View
+              testID={`city-section-${section.key}`}
+              style={[styles.topicCard, isDarkMode && dark.card]}>
+              <View style={styles.topicHeader}>
+                <View style={[styles.noteIcon, styles.topicIcon, isDarkMode && dark.iconBox]}>
+                  <Ionicons
+                    name={section.icon}
+                    size={ms(18)}
+                    color={isDarkMode ? '#C4B5FD' : '#7C3AED'}
+                  />
+                </View>
+                <Text style={[styles.topicTitle, isDarkMode && dark.title]}>{section.title}</Text>
               </View>
-              <View style={styles.noteText}>
-                <Text style={[styles.noteTitle, isDarkMode && dark.title]}>{section.title}</Text>
-                {section.body.map(line => (
-                  <Text key={line} style={[styles.noteDesc, isDarkMode && dark.muted]}>
-                    {line}
-                  </Text>
-                ))}
+              <View style={styles.topicBody}>
+                {(section.blocks || section.body.map(line => ({ type: 'text', segments: [{ text: line }] }))).map(
+                  (block, index) => (
+                    <TopicBlock
+                      key={`${section.key}-${index}`}
+                      block={block}
+                      isDarkMode={isDarkMode}
+                    />
+                  ),
+                )}
               </View>
             </View>
           </Reveal>
@@ -671,6 +745,8 @@ const dark = StyleSheet.create({
   overline: { color: '#A855F7' },
   accentText: { color: '#C4B5FD' },
   note: { color: '#34D399' },
+  topicText: { color: '#CBD5E1' },
+  topicDot: { backgroundColor: '#C4B5FD' },
 });
 
 const styles = StyleSheet.create({
@@ -862,7 +938,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: s(16),
   },
   categoryCard: {
-    width: s(88),
+    // As wide as its label needs, never narrower than 88: "Restaurant" was cut to "Restaur…"
+    minWidth: s(88),
     padding: s(10),
     marginRight: s(10),
     borderRadius: s(18),
@@ -930,6 +1007,21 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bold,
     color: '#7C3AED',
     marginRight: s(4),
+  },
+  // Tablet: two places per row. The cell sets the width, so the card drops its side margins.
+  placesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: s(16),
+    columnGap: s(14),
+    alignItems: 'stretch',
+  },
+  placeRevealTwoUp: {
+    flex: 1,
+  },
+  placeCardTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
   },
   placeCard: {
     flexDirection: 'row',
@@ -1107,6 +1199,70 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.regular,
     color: '#8E8A9F',
     marginTop: vs(2),
+  },
+
+  /* ── City guide sections (About, Getting here, ...) ── */
+  topicCard: {
+    marginHorizontal: s(16),
+    marginBottom: vs(10),
+    padding: s(14),
+    borderRadius: s(18),
+    backgroundColor: '#FFFFFF',
+    ...TACTILE,
+  },
+  topicHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  topicIcon: {
+    marginRight: s(10),
+  },
+  topicTitle: {
+    flex: 1,
+    fontSize: s(16),
+    fontFamily: theme.typography.fontFamily.bold,
+    color: '#1A0B2E',
+  },
+  topicBody: {
+    marginTop: vs(10),
+  },
+  topicText: {
+    fontSize: s(12.5),
+    lineHeight: s(19),
+    fontFamily: theme.typography.fontFamily.regular,
+    color: '#4B4763',
+    marginBottom: vs(8),
+  },
+  topicHeading: {
+    fontFamily: theme.typography.fontFamily.bold,
+    fontSize: s(13.5),
+    lineHeight: s(19),
+    color: '#1A0B2E',
+    marginTop: vs(4),
+    marginBottom: vs(3),
+  },
+  topicBold: {
+    fontFamily: theme.typography.fontFamily.bold,
+    color: '#1A0B2E',
+  },
+  topicLink: {
+    color: '#7C3AED',
+    textDecorationLine: 'underline',
+  },
+  topicBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  topicBulletText: {
+    flex: 1,
+  },
+  topicDot: {
+    width: s(6),
+    height: s(6),
+    borderRadius: s(3),
+    marginTop: s(7),
+    marginRight: s(10),
+    backgroundColor: '#A78BFA',
   },
 
   /* ── Best time ── */

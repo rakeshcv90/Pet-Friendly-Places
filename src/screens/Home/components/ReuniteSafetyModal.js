@@ -48,10 +48,17 @@ export const ReuniteSafetyModal = ({ visible, onClose, isDarkMode }) => {
       animationType="slide"
       statusBarTranslucent
       onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
+      <View style={styles.overlay}>
+        {/* Tapping the dimmed area closes the sheet. It is a sibling of the sheet, not a parent, so
+            it never competes with the scroll gesture inside the sheet. */}
         <Pressable
-          style={[styles.sheet, dark && styles.sheetDark, { paddingBottom: insets.bottom + vs(16) }]}
-          onPress={e => e.stopPropagation()}>
+          testID="safety-backdrop"
+          accessibilityLabel="Close"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <View
+          style={[styles.sheet, dark && styles.sheetDark, { paddingBottom: insets.bottom + vs(16) }]}>
           <View style={[styles.grabber, dark && styles.grabberDark]} />
 
           <BouncyPressable
@@ -62,7 +69,14 @@ export const ReuniteSafetyModal = ({ visible, onClose, isDarkMode }) => {
             <Feather name="x" size={ms(16)} color={dark ? '#E2E8F0' : '#475569'} />
           </BouncyPressable>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          <ScrollView
+            testID="safety-scroll"
+            style={styles.scroll}
+            showsVerticalScrollIndicator={false}
+            bounces
+            overScrollMode="never"
+            nestedScrollEnabled
+            contentContainerStyle={styles.content}>
             <View style={styles.taglineRow}>
               <Ionicons name="heart" size={ms(14)} color="#EC4899" />
               <Text style={styles.tagline}>Stay safe, and help others stay safe.</Text>
@@ -104,8 +118,8 @@ export const ReuniteSafetyModal = ({ visible, onClose, isDarkMode }) => {
               <Text style={styles.buttonText}>I understand</Text>
             </LinearGradient>
           </BouncyPressable>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -155,6 +169,10 @@ const styles = StyleSheet.create({
   closeDark: {
     backgroundColor: '#1E0E38',
     borderColor: '#2E1654',
+  },
+  scroll: {
+    // Lets the list shrink inside the sheet's maxHeight and scroll, instead of overflowing it
+    flexShrink: 1,
   },
   content: {
     paddingTop: vs(6),

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   Pressable,
   ActivityIndicator,
   Platform,
+  AppState,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
@@ -76,9 +78,37 @@ export const ReuniteScreen = ({ navigation, route }) => {
   const [isSpeciesDropdownOpen, setIsSpeciesDropdownOpen] = useState(false);
   // Rehoming has no API yet, so those posts stay on this device, above the cases from the API
   const [localPosts, setLocalPosts] = useState([]);
-  const { data: apiPosts = [], isLoading: isPostsLoading } = useReuniteCases();
+  const {
+    data: apiPosts = [],
+    isLoading: isPostsLoading,
+    refetch: refetchPosts,
+  } = useReuniteCases();
 
-  
+  // A post deleted on the website must disappear here too, so reload the list whenever the app
+  // comes back to the foreground or this screen is shown again, and on pull-to-refresh.
+  useEffect(() => {
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        refetchPosts?.();
+      }
+    });
+    const unsubscribeFocus = navigation?.addListener?.('focus', () => refetchPosts?.());
+    return () => {
+      appStateSub?.remove?.();
+      unsubscribeFocus?.();
+    };
+  }, [navigation, refetchPosts]);
+
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refetchPosts?.();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [refetchPosts]);
+
   const posts = useMemo(() => [...localPosts, ...apiPosts], [localPosts, apiPosts]);
   const [isFavorite, setIsFavorite] = useState(false);
   const [isReportModalVisible, setReportModalVisible] = useState(false);
@@ -420,6 +450,7 @@ export const ReuniteScreen = ({ navigation, route }) => {
           { paddingBottom: insets.bottom + s(30) },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
           useNativeDriver: true,
         })}
@@ -975,22 +1006,38 @@ export const ReuniteScreen = ({ navigation, route }) => {
             <Text style={[styles.sectionTitle, isDarkMode && styles.sectionTitleDark]}>How Reunite works</Text>
           </View>
 
-          {/* 3 Step Cards with Tactile BouncyPressable Feedback */}
-          {STEPS.map(item => (
-            <BouncyPressable
-              key={item.step}
-              style={[styles.stepCard, isDarkMode && styles.stepCardDark]}
-              activeScale={0.97}
-              onPress={() => {}}>
-              <View style={[styles.stepPillBadge, isDarkMode && styles.stepPillBadgeDark]}>
-                <Text style={[styles.stepPillNumber, isDarkMode && styles.stepPillNumberDark]}>{item.step}</Text>
+          {/* Timeline: numbered dots joined by a line. Information only, nothing here is tappable. */}
+          <View style={styles.timeline}>
+            {STEPS.map((item, index) => (
+              <View
+                key={item.step}
+                testID={`reunite-step-${item.step}`}
+                style={styles.timelineRow}>
+                <View style={styles.timelineRail}>
+                  <View style={[styles.timelineDot, isDarkMode && styles.timelineDotDark]}>
+                    <Text style={[styles.timelineDotText, isDarkMode && styles.timelineDotTextDark]}>
+                      {index + 1}
+                    </Text>
+                  </View>
+                  {index < STEPS.length - 1 ? (
+                    <View style={[styles.timelineLine, isDarkMode && styles.timelineLineDark]} />
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.timelineText,
+                    index < STEPS.length - 1 && styles.timelineTextGap,
+                  ]}>
+                  <Text style={[styles.stepTitle, isDarkMode && styles.stepTitleDark]}>
+                    {item.title}
+                  </Text>
+                  <Text style={[styles.stepDesc, isDarkMode && styles.stepDescDark]}>
+                    {item.desc}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.stepTextGroup}>
-                <Text style={[styles.stepTitle, isDarkMode && styles.stepTitleDark]}>{item.title}</Text>
-                <Text style={[styles.stepDesc, isDarkMode && styles.stepDescDark]}>{item.desc}</Text>
-              </View>
-            </BouncyPressable>
-          ))}
+            ))}
+          </View>
         </Animated.View>
       </Animated.ScrollView>
 
@@ -1905,46 +1952,56 @@ const styles = StyleSheet.create({
   howItWorksTop: {
     marginTop: s(4),
   },
-  stepCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.reunite.stepCardBg,
-    borderRadius: s(18),
-    padding: s(14),
-    borderTopWidth: 1.5,
-    borderTopColor: colors.card3D.borderTop,
-    borderLeftWidth: 1.2,
-    borderRightWidth: 1.2,
-    borderLeftColor: colors.reunite.stepCardBorder,
-    borderRightColor: colors.reunite.stepCardBorder,
-    borderBottomWidth: 3.5,
-    borderBottomColor: colors.reunite.stepCardBevelBottom,
-    marginBottom: s(10),
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.card3D.shadow,
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.06,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+  // "How Reunite works" is a timeline (dots on a line, no cards), so it never looks like a button
+  timeline: {
+    paddingLeft: s(4),
   },
-  stepPillBadge: {
-    width: s(36),
-    height: s(36),
-    borderRadius: s(12),
-    backgroundColor: colors.reunite.stepPillBg,
+  timelineRow: {
+    flexDirection: 'row',
+  },
+  timelineRail: {
+    width: s(30),
     alignItems: 'center',
-    justifyContent: 'center',
     marginRight: s(14),
   },
-  stepPillNumber: {
-    fontSize: s(13),
+  timelineDot: {
+    width: s(30),
+    height: s(30),
+    borderRadius: s(15),
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.reunite.stepPillBg,
+    borderWidth: 1.5,
+    borderColor: colors.reunite.stepPillText,
+  },
+  timelineDotDark: {
+    backgroundColor: 'transparent',
+    borderColor: '#A78BFA',
+  },
+  timelineDotText: {
+    fontSize: s(12),
     fontFamily: theme.typography.fontFamily.bold,
     color: colors.reunite.stepPillText,
+  },
+  timelineDotTextDark: {
+    color: '#C4B5FD',
+  },
+  timelineLine: {
+    flex: 1,
+    width: 2,
+    marginVertical: s(3),
+    borderRadius: 1,
+    backgroundColor: colors.reunite.stepCardBorder,
+  },
+  timelineLineDark: {
+    backgroundColor: '#2E1654',
+  },
+  timelineText: {
+    flex: 1,
+    paddingTop: s(4),
+  },
+  timelineTextGap: {
+    paddingBottom: s(18),
   },
   stepTextGroup: {
     flex: 1,
@@ -2296,19 +2353,6 @@ const styles = StyleSheet.create({
   },
   safetyLinkTextDark: {
     color: '#FBBF24',
-  },
-  stepCardDark: {
-    backgroundColor: '#170A2E',
-    borderTopColor: '#2E1654',
-    borderLeftColor: '#260F45',
-    borderRightColor: '#260F45',
-    borderBottomColor: '#120524',
-  },
-  stepPillBadgeDark: {
-    backgroundColor: '#261047',
-  },
-  stepPillNumberDark: {
-    color: '#F43F5E',
   },
   stepTitleDark: {
     color: '#FFFFFF',

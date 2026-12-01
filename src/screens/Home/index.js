@@ -10,6 +10,7 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage from '../../components/common/FastImage';
@@ -18,12 +19,14 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import Feather from 'react-native-vector-icons/Feather';
 import { s, ms } from 'react-native-size-matters';
 import { theme } from '../../theme';
-import { useUserProfile, useSavePlace } from '../../hooks/useUser';
+import { useUserProfile } from '../../hooks/useUser';
 import { useHomeData, resolveImageUrl } from '../../hooks/useDiscovery';
 import { useStore } from '../../store';
 import { mapApiCategories } from '../../utils/categories';
 import { AppHeader } from '../../components/common/AppHeader';
 import { BouncyPressable } from './components/BouncyPressable';
+import { TailsVerifiedCard } from './components/TailsVerifiedCard';
+import { RecentlyVerifiedCard } from './components/RecentlyVerifiedCard';
 import { AnimatedCategoryItem } from './components/AnimatedCategoryItem';
 import { AnimatedRehomeOption } from './components/AnimatedRehomeOption';
 import { useHomeAnimations } from './components/useHomeAnimations';
@@ -70,6 +73,10 @@ const HomeHeader = React.memo(
   },
 );
 
+// From this window width (a tablet, or a foldable opened up) Tails Verified shows two cards in a row
+export const TWO_UP_MIN_WIDTH = 600;
+export const TABLET_CATEGORY_COLUMNS = 6;
+
 export const HomeScreen = ({ navigation }) => {
   // Start loading the Urbania photos now, so the booking screen opens with them ready
   useEffect(() => {
@@ -78,7 +85,6 @@ export const HomeScreen = ({ navigation }) => {
 
   const insets = useSafeAreaInsets();
   const [selectedCategory, setSelectedCategory] = useState(null);
-  const heartBurstAnim = useRef(new Animated.Value(1)).current;
 
   const { data: userProfileData } = useUserProfile();
   const isDarkMode = useStore(state => state.isDarkMode);
@@ -100,68 +106,21 @@ export const HomeScreen = ({ navigation }) => {
     isLoading: isHomeLoading,
   } = useHomeData();
 
-  // Memoized Tails Verified listing
-  const tailsListing = homeData?.tails_verified_listings?.[0];
+  // Tails Verified: one card on a phone, two side by side on a tablet or an unfolded foldable
+  const { width: windowWidth } = useWindowDimensions();
+  const isWide = windowWidth >= TWO_UP_MIN_WIDTH;
+  // Categories: 4 across on a phone; a tablet has the room for 6, so the icons are not spread thin
+  const categoryColumns = isWide ? TABLET_CATEGORY_COLUMNS : 4;
+  const tailsListings = useMemo(
+    () => (homeData?.tails_verified_listings || []).slice(0, isWide ? 2 : 1),
+    [homeData, isWide],
+  );
 
-  // The heart saves this place to the account (POST / DELETE /accounts/me/saved/{id})
-  const { saved: isFavorite, toggle: toggleSaved } = useSavePlace(tailsListing?.id, tailsListing);
-  const handleToggleFavorite = useCallback(() => {
-    if (!toggleSaved()) {
-      return;
-    }
-    heartBurstAnim.setValue(0.6);
-    Animated.spring(heartBurstAnim, {
-      toValue: 1,
-      friction: 3,
-      tension: 80,
-      useNativeDriver: true,
-    }).start();
-  }, [toggleSaved, heartBurstAnim]);
-  const tailsData = useMemo(() => {
-    if (!tailsListing) return null;
-    return {
-      imageUri: resolveImageUrl(tailsListing.main_image_url),
-      title: tailsListing.name,
-      location: [tailsListing.city, tailsListing.state].filter(Boolean).join(', '),
-      highlight: tailsListing.excerpt_highlight || tailsListing.specific_type,
-      price: tailsListing.price_range,
-      rating: tailsListing.google_rating || tailsListing.user_average_rating,
-    };
-  }, [tailsListing]);
-
-  const {
-    imageUri: tailsImageUri,
-    title: tailsTitle,
-    location: tailsLocation,
-    highlight: tailsHighlight,
-    price: tailsPrice,
-    rating: tailsRating,
-  } = tailsData || {};
-
-  // Memoized Recently Verified listing
-  const recentListing = homeData?.recently_verified?.[0];
-
-  const recentData = useMemo(() => {
-    if (!recentListing) return null;
-    return {
-      imageUri: resolveImageUrl(recentListing.main_image_url),
-      title: recentListing.name,
-      location:
-        [recentListing.local_area || recentListing.famous_area, recentListing.city]
-          .filter(Boolean)
-          .join(' • ') || recentListing.city,
-      category: recentListing.category || recentListing.specific_type,
-      rating: recentListing.google_rating || recentListing.user_average_rating,
-    };
-  }, [recentListing]);
-
-  const {
-    imageUri: recentImageUri,
-    title: recentTitle,
-    location: recentLocation,
-    category: recentCategory,
-    rating: recentRating,
-  } = recentData || {};
+  // Recently verified: one card on a phone, two side by side on a tablet
+  const recentListings = useMemo(
+    () => (homeData?.recently_verified || []).slice(0, isWide ? 2 : 1),
+    [homeData, isWide],
+  );
 
   // Dynamic Real Travel Stories solely from API (homeData.stories)
   const storiesList = useMemo(() => {
@@ -261,6 +220,20 @@ export const HomeScreen = ({ navigation }) => {
     roadTripScale,
     roadTripOpacity,
   } = useHomeAnimations(scrollY);
+  const recentAnimation = useMemo(
+    () => ({ opacity: recentOpacity, scale: recentScale }),
+    [recentOpacity, recentScale],
+  );
+  const tailsAnimation = useMemo(
+    () => ({
+      opacity: tailsOpacity,
+      scale: tailsScale,
+      imageParallax: tailsImageParallax,
+      badgeScale: tailsBadgeScale,
+      favoriteBtnScale,
+    }),
+    [tailsOpacity, tailsScale, tailsImageParallax, tailsBadgeScale, favoriteBtnScale],
+  );
 
   // Quick actions: header fade-in, staggered card slide-in and a looping CTA nudge
   const quickHeaderAnim = useRef(new Animated.Value(0)).current;
@@ -515,13 +488,16 @@ export const HomeScreen = ({ navigation }) => {
               Explore by category
             </Text>
 
-            <View style={styles.categoriesGrid}>
+            <View
+              testID="categories-grid"
+              style={[styles.categoriesGrid, isWide && styles.categoriesGridWide]}>
               {categoriesList.map((cat, index) => (
                 <Animated.View
                   key={cat.id}
                   style={[
                     styles.categoryCol,
-                    index >= 4 ? { transform: [{ scale: catRow2Scale }] } : null,
+                    isWide && styles.categoryColWide,
+                    index >= categoryColumns ? { transform: [{ scale: catRow2Scale }] } : null,
                   ]}>
                   <AnimatedCategoryItem
                     cat={cat}
@@ -695,7 +671,7 @@ export const HomeScreen = ({ navigation }) => {
         ) : null}
 
         {/* ── 6. Tails Verified ── */}
-        {tailsListing ? (
+        {tailsListings.length > 0 ? (
           <>
             <Animated.View style={{ opacity: tailsHeaderOpacity }}>
               <View style={styles.sectionHeaderRow}>
@@ -725,140 +701,32 @@ export const HomeScreen = ({ navigation }) => {
               </View>
             </Animated.View>
 
-            <Animated.View
-              style={[
-                styles.tailsVerifiedCard,
-                isDarkMode && styles.tailsVerifiedCardDark,
-                {
-                  opacity: tailsOpacity,
-                  transform: [
-                    { scale: tailsScale },
-                  ],
-                },
-              ]}>
-              <BouncyPressable
-                style={styles.fullWidth}
-                activeScale={0.975}
-                onPress={() => {
-                  navigation?.navigate?.('ListingDetailScreen', { slug: tailsListing.slug });
-                }}>
-                <View style={styles.tailsImageContainer}>
-                  <Animated.View
-                    style={[
-                      StyleSheet.absoluteFillObject,
-                      { transform: [{ translateY: tailsImageParallax }, { scale: 1.12 }] },
-                    ]}>
-                    <FastImage
-                      source={{
-                        uri: tailsImageUri,
-                      }}
-                      style={StyleSheet.absoluteFillObject}
-                      resizeMode={FastImage.resizeMode.cover}
-                    />
-                  </Animated.View>
-
-                  <Animated.View
-                    style={[styles.tailsBadgeOverlay, { transform: [{ scale: tailsBadgeScale }] }]}>
-                    <LinearGradient
-                      colors={['#4C1D95', '#7C3AED']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={StyleSheet.absoluteFillObject}
-                    />
-                    <Ionicons name="paw" size={ms(10)} color="#FFFFFF" />
-                    <Text style={styles.tailsBadgeText}>Tails Verified</Text>
-                  </Animated.View>
-
-                  <Animated.View
-                    style={[
-                      styles.favoriteBtn,
-                      isDarkMode && styles.favoriteBtnDark,
-                      { transform: [{ scale: favoriteBtnScale }] },
-                    ]}>
-                    <Pressable style={styles.centerFill} onPress={handleToggleFavorite}>
-                      <Animated.View style={{ transform: [{ scale: heartBurstAnim }] }}>
-                        <Ionicons
-                          name={isFavorite ? 'heart' : 'heart-outline'}
-                          size={ms(16)}
-                          color={isFavorite ? '#E11D48' : isDarkMode ? '#FFFFFF' : '#000000'}
-                        />
-                      </Animated.View>
-                    </Pressable>
-                  </Animated.View>
-                </View>
-
-                <View style={[styles.tailsDetails, isDarkMode && styles.tailsDetailsDark]}>
-                  <View style={styles.tailsTitleRow}>
-                    <Text
-                      style={[styles.placeTitle, isDarkMode && styles.placeTitleDark]}
-                      numberOfLines={1}>
-                      {tailsTitle}
-                    </Text>
-                    {tailsRating ? (
-                      <View style={[styles.ratingBadge, isDarkMode && styles.ratingBadgeDark]}>
-                        <Ionicons
-                          name="star"
-                          size={ms(10)}
-                          color={isDarkMode ? '#F59E0B' : '#D97706'}
-                        />
-                        <Text style={[styles.ratingText, isDarkMode && styles.ratingTextDark]}>
-                          {tailsRating}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  {tailsLocation ? (
-                    <View style={styles.placeLocationRow}>
-                      <Ionicons name="location-outline" size={ms(12)} color="#8E8E93" />
-                      <Text
-                        style={[
-                          styles.placeLocationText,
-                          isDarkMode && styles.placeLocationTextDark,
-                        ]}>
-                        {tailsLocation}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <View style={styles.tailsBottomRow}>
-                    <View style={styles.tagsGroup}>
-                      {tailsHighlight ? (
-                        <View style={[styles.tagPill, isDarkMode && styles.tagPillDark]}>
-                          <Ionicons
-                            name="sparkles"
-                            size={ms(10)}
-                            color="#7C3AED"
-                            style={{ marginRight: s(4) }}
-                          />
-                          <Text
-                            style={[styles.tagText, isDarkMode && styles.tagTextDark]}
-                            numberOfLines={1}
-                            ellipsizeMode="tail">
-                            {tailsHighlight}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {tailsPrice ? (
-                      <View style={styles.priceContainer}>
-                        <Text
-                          style={[styles.priceBold, isDarkMode && styles.priceBoldDark]}
-                          numberOfLines={1}>
-                          {tailsPrice}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-              </BouncyPressable>
-            </Animated.View>
+            {tailsListings.length > 1 && isWide ? (
+              <View testID="tails-verified-row" style={styles.tailsRow}>
+                {tailsListings.map(listing => (
+                  <TailsVerifiedCard
+                    key={listing.id ?? listing.slug}
+                    listing={listing}
+                    isDarkMode={isDarkMode}
+                    navigation={navigation}
+                    animation={tailsAnimation}
+                    twoUp
+                  />
+                ))}
+              </View>
+            ) : (
+              <TailsVerifiedCard
+                listing={tailsListings[0]}
+                isDarkMode={isDarkMode}
+                navigation={navigation}
+                animation={tailsAnimation}
+              />
+            )}
           </>
         ) : null}
 
 
-        {recentListing ? (
+        {recentListings.length > 0 ? (
           <>
             <Animated.View style={{ opacity: recentHeaderOpacity }}>
               <View style={styles.sectionHeaderRow}>
@@ -888,113 +756,27 @@ export const HomeScreen = ({ navigation }) => {
               </View>
             </Animated.View>
 
-            <Animated.View
-              style={{
-                opacity: recentOpacity,
-                transform: [
-                  { scale: recentScale },
-                ],
-              }}>
-              <BouncyPressable
-                style={[styles.recentCompactCard, isDarkMode && styles.recentCompactCardDark]}
-                activeScale={0.965}
-                onPress={() => {
-                  navigation?.navigate?.('ListingDetailScreen', { slug: recentListing.slug });
-                }}>
-                <View style={styles.recentImgContainer}>
-                  <FastImage
-                    source={{
-                      uri: recentImageUri,
-                    }}
-                    style={StyleSheet.absoluteFillObject}
-                    resizeMode={FastImage.resizeMode.cover}
+            {recentListings.length > 1 && isWide ? (
+              <View testID="recent-verified-row" style={styles.recentRow}>
+                {recentListings.map(listing => (
+                  <RecentlyVerifiedCard
+                    key={listing.id ?? listing.slug}
+                    listing={listing}
+                    isDarkMode={isDarkMode}
+                    navigation={navigation}
+                    animation={recentAnimation}
+                    twoUp
                   />
-                </View>
-
-                <View style={styles.recentInfoContainer}>
-                  <View style={styles.recentTopRow}>
-                    {recentCategory ? (
-                      <View
-                        style={[
-                          styles.recentCategoryPill,
-                          isDarkMode && styles.recentCategoryPillDark,
-                        ]}>
-                        <Ionicons name="sparkles" size={ms(10)} color="#7B2CFF" />
-                        <Text
-                          style={[
-                            styles.recentCategoryText,
-                            isDarkMode && styles.recentCategoryTextDark,
-                          ]}>
-                          {recentCategory}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {recentRating ? (
-                      <View
-                        style={[
-                          styles.recentRatingBadge,
-                          isDarkMode && styles.recentRatingBadgeDark,
-                        ]}>
-                        <Ionicons
-                          name="star"
-                          size={ms(9)}
-                          color={isDarkMode ? '#F59E0B' : '#D97706'}
-                        />
-                        <Text
-                          style={[
-                            styles.recentRatingText,
-                            isDarkMode && styles.recentRatingTextDark,
-                          ]}>
-                          {recentRating}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <Text
-                    style={[styles.recentTitle, isDarkMode && styles.recentTitleDark]}
-                    numberOfLines={2}
-                    ellipsizeMode="tail">
-                    {recentTitle}
-                  </Text>
-
-                  {recentLocation ? (
-                    <View style={styles.recentLocationRow}>
-                      <Ionicons name="location-outline" size={ms(15)} color="#8E8E93" />
-                      <Text
-                        style={[
-                          styles.recentLocationText,
-                          isDarkMode && styles.recentLocationTextDark,
-                        ]}
-                        numberOfLines={1}>
-                        {recentLocation}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <View style={styles.recentAmenitiesRow}>
-                    <View
-                      style={[
-                        styles.amenityVerifiedPill,
-                        isDarkMode && styles.amenityVerifiedPillDark,
-                      ]}>
-                      <Ionicons name="checkmark-circle" size={ms(10)} color="#059669" />
-                      <Text
-                        style={[
-                          styles.amenityVerifiedText,
-                          isDarkMode && styles.amenityVerifiedTextDark,
-                        ]}>
-                        Verified
-                      </Text>
-                    </View>
-                    <View style={[styles.amenityPetPill, isDarkMode && styles.amenityPetPillDark]}>
-                      <Ionicons name="paw" size={ms(9)} color="#7C3AED" />
-                      <Text style={styles.amenityPetText}>Pet Friendly</Text>
-                    </View>
-                  </View>
-                </View>
-              </BouncyPressable>
-            </Animated.View>
+                ))}
+              </View>
+            ) : (
+              <RecentlyVerifiedCard
+                listing={recentListings[0]}
+                isDarkMode={isDarkMode}
+                navigation={navigation}
+                animation={recentAnimation}
+              />
+            )}
           </>
         ) : null}
 

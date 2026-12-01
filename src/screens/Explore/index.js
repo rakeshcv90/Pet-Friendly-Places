@@ -7,6 +7,7 @@ import {
   RefreshControl,
   Animated,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage from '../../components/common/FastImage';
@@ -200,7 +201,12 @@ const PLACES_DATA = [
 ];
 
 // ── 5. Individual Place Card with 3D tactile borders & Spring Heart ──
-const PlaceCard = ({ place, isLiked, onToggleLike }) => {
+// From this window width (a tablet, or a foldable opened up) categories and places show two per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(15);
+const COLUMN_GAP = s(14);
+
+const PlaceCard = ({ place, isLiked, onToggleLike, twoUp = false }) => {
   const isDarkMode = useStore(state => state.isDarkMode);
   const heartScale = useRef(new Animated.Value(1)).current;
 
@@ -218,7 +224,7 @@ const PlaceCard = ({ place, isLiked, onToggleLike }) => {
   return (
     <BouncyPressable
       activeScale={0.97}
-      style={[styles.placeCard, isDarkMode && styles.placeCardDark]}>
+      style={[styles.placeCard, isDarkMode && styles.placeCardDark, twoUp && styles.placeCardTwoUp]}>
       {/* Left Place Image */}
       <FastImage
         source={{ uri: place.image, priority: FastImage.priority.normal }}
@@ -291,6 +297,9 @@ const PlaceCard = ({ place, isLiked, onToggleLike }) => {
 export const ExploreScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
+  const { width: windowWidth } = useWindowDimensions();
+  const twoUp = windowWidth >= TWO_UP_MIN_WIDTH;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -841,14 +850,21 @@ export const ExploreScreen = ({ navigation }) => {
               />
             </Animated.View>
 
+            <View testID={twoUp ? 'categories-grid' : undefined} style={twoUp && styles.categoriesGrid}>
             {EXPLORE_CATEGORIES.map((category, index) => {
-              const isLast = index === EXPLORE_CATEGORIES.length - 1;
+              const total = EXPLORE_CATEGORIES.length;
+              // One column: the last row has no divider. Two columns: the whole last row has none.
+              const isLast = twoUp ? index >= total - (total % 2 === 0 ? 2 : 1) : index === total - 1;
 
               return (
                 <View
                   key={category.id}
                   style={[
                     styles.categoryItem,
+                    twoUp && styles.categoryItemTwoUp,
+                    twoUp &&
+                      index % 2 === 0 &&
+                      (isDarkMode ? styles.categoryItemColDividerDark : styles.categoryItemColDivider),
                     !isLast &&
                       (isDarkMode ? styles.categoryItemBorderDark : styles.categoryItemBorder),
                   ]}>
@@ -916,6 +932,7 @@ export const ExploreScreen = ({ navigation }) => {
                 </View>
               );
             })}
+            </View>
           </Animated.View>
         </View>
 
@@ -1045,14 +1062,27 @@ export const ExploreScreen = ({ navigation }) => {
               </BouncyPressable>
             </View>
           ) : (
-            filteredPlaces.map(place => (
-              <PlaceCard
-                key={place.id}
-                place={place}
-                isLiked={!!favorites[place.id]}
-                onToggleLike={toggleFavorite}
-              />
-            ))
+            <View testID={twoUp ? 'places-grid' : undefined} style={twoUp && styles.placesGrid}>
+              {filteredPlaces.map(place =>
+                twoUp ? (
+                  <View key={place.id} style={{ width: cellWidth }}>
+                    <PlaceCard
+                      place={place}
+                      isLiked={!!favorites[place.id]}
+                      onToggleLike={toggleFavorite}
+                      twoUp
+                    />
+                  </View>
+                ) : (
+                  <PlaceCard
+                    key={place.id}
+                    place={place}
+                    isLiked={!!favorites[place.id]}
+                    onToggleLike={toggleFavorite}
+                  />
+                ),
+              )}
+            </View>
           )}
         </View>
       </Animated.ScrollView>
@@ -1328,6 +1358,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: s(15),
     paddingVertical: vs(14),
   },
+  // Tablet: categories in two columns inside the card, a divider between the columns
+  categoriesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  categoryItemTwoUp: {
+    width: '50%',
+  },
+  categoryItemColDivider: {
+    borderRightWidth: 1,
+    borderRightColor: '#F5F2EC',
+  },
+  categoryItemColDividerDark: {
+    borderRightWidth: 1,
+    borderRightColor: '#240F44',
+  },
   categoryItemBorder: {
     borderBottomWidth: 1,
     borderBottomColor: '#F5F2EC',
@@ -1570,6 +1616,18 @@ const styles = StyleSheet.create({
   },
 
   /* ── 3D Tactile Place Card ── */
+  // Tablet: two places per row. The cell sets the width, so the card drops its side margins.
+  placesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: s(15),
+    columnGap: s(14),
+    alignItems: 'stretch',
+  },
+  placeCardTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
+  },
   placeCard: {
     backgroundColor: '#FFFFFF',
     marginHorizontal: s(15),

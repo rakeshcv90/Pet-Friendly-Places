@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,8 @@ import {
   Keyboard,
   TouchableOpacity,
   Animated,
+  ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FastImage from '../../components/common/FastImage';
@@ -87,11 +89,28 @@ const DARK_PALETTES = [
   }, // Pink
 ];
 
+// From this window width (a tablet, or a foldable opened up) the cities show two cards per row
+export const TWO_UP_MIN_WIDTH = 600;
+const SIDE_GAP = s(16);
+const COLUMN_GAP = s(14);
+
+// The API sends every city in one answer. Showing them in steps keeps the first draw light and the
+// scroll smooth; the next step is added when the person nears the bottom.
+export const CITY_PAGE_SIZE = 30;
+// Only the first cards fly in. Cards further down appear at once: a card that animates in every time
+// it scrolls into view flashes empty while you scroll.
+const ENTER_ANIMATED_CARDS = 10;
+
 const CityCardItem = React.memo(
-  ({ item, index, isDarkMode, failedImages, setFailedImages, onSelectCity }) => {
-    const enterAnim = useRef(new Animated.Value(0)).current;
+  ({ item, index, isDarkMode, coverFailed, onCoverError, onSelectCity, cellWidth }) => {
+    const twoUp = cellWidth !== undefined;
+    const animateIn = index < ENTER_ANIMATED_CARDS;
+    const enterAnim = useRef(new Animated.Value(animateIn ? 0 : 1)).current;
 
     React.useEffect(() => {
+      if (!animateIn) {
+        return;
+      }
       Animated.spring(enterAnim, {
         toValue: 1,
         tension: 80,
@@ -99,7 +118,7 @@ const CityCardItem = React.memo(
         delay: Math.min(index * 35, 240),
         useNativeDriver: true,
       }).start();
-    }, [enterAnim, index]);
+    }, [enterAnim, index, animateIn]);
 
     const paletteList = isDarkMode ? DARK_PALETTES : PALETTES;
     const palette = paletteList[index % paletteList.length];
@@ -113,7 +132,7 @@ const CityCardItem = React.memo(
         ? item.total_count
         : verifiedCount || 1;
     const displayVerified = verifiedCount > 0 ? verifiedCount : totalCount;
-    const hasCover = !!item.cover_image_url && !failedImages[item.cover_image_url];
+    const hasCover = !!item.cover_image_url && !coverFailed;
 
     const translateY = enterAnim.interpolate({
       inputRange: [0, 1],
@@ -129,13 +148,18 @@ const CityCardItem = React.memo(
       <Animated.View
         style={[
           styles.cityCardAnimatedWrap,
+          twoUp && { width: cellWidth },
           {
             opacity: enterAnim,
             transform: [{ translateY }, { scale }],
           },
         ]}>
         <BouncyPressable
-          style={[styles.cityCard, isDarkMode && styles.cityCardDark]}
+          style={[
+            styles.cityCard,
+            isDarkMode && styles.cityCardDark,
+            twoUp && styles.cityCardTwoUp,
+          ]}
           activeScale={0.96}
           springTension={180}
           springFriction={7}
@@ -153,12 +177,7 @@ const CityCardItem = React.memo(
                   }}
                   style={styles.cityCoverImage}
                   resizeMode={FastImage.resizeMode.cover}
-                  onError={() => {
-                    setFailedImages(prev => ({
-                      ...prev,
-                      [item.cover_image_url]: true,
-                    }));
-                  }}
+                  onError={() => onCoverError(item.cover_image_url)}
                 />
               </View>
             ) : (
@@ -218,7 +237,14 @@ const CityCardItem = React.memo(
 
 CityCardItem.displayName = 'CityCardItem';
 
+const keyOfCity = item => item.city;
+
 export const CityList = ({ navigation, route }) => {
+  // One card per row on a phone, two on a tablet. A cell has a fixed width, so a last odd card keeps
+  // the width of the others instead of stretching across the row.
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = windowWidth >= TWO_UP_MIN_WIDTH ? 2 : 1;
+  const cellWidth = (windowWidth - SIDE_GAP * 2 - COLUMN_GAP) / 2;
   const insets = useSafeAreaInsets();
   const setCurrentLocation = useStore(state => state.setCurrentLocation);
   const isDarkMode = useStore(state => state.isDarkMode);
@@ -313,6 +339,29 @@ export const CityList = ({ navigation, route }) => {
       return item.city.toLowerCase().includes(q) || item.state.toLowerCase().includes(q);
     });
   }, [citiesData, searchQuery]);
+
+  // Show the cities in steps; a new search starts again from the first step
+  const [visibleCount, setVisibleCount] = useState(CITY_PAGE_SIZE);
+  useEffect(() => {
+    setVisibleCount(CITY_PAGE_SIZE);
+  }, [searchQuery]);
+  const visibleCities = useMemo(
+    () => filteredCities.slice(0, visibleCount),
+    [filteredCities, visibleCount],
+  );
+  const hasMore = visibleCount < filteredCities.length;
+  const handleLoadMore = useCallback(() => {
+    setVisibleCount(count => count + CITY_PAGE_SIZE);
+  }, []);
+  const renderListFooter = () =>
+    hasMore ? (
+      <View testID="city-list-loading-more" style={styles.loadMoreFooter}>
+        <ActivityIndicator size="small" color="#7C3AED" />
+        <Text style={[styles.loadMoreText, isDarkMode && styles.loadMoreTextDark]}>
+          Loading more cities…
+        </Text>
+      </View>
+    ) : null;
 
   const handleSelectCity = cityName => {
     if (setCurrentLocation) {
@@ -507,18 +556,26 @@ export const CityList = ({ navigation, route }) => {
     );
   };
 
-  const renderCityCard = ({ item, index }) => {
-    return (
+  const handleCoverError = useCallback(url => {
+    setFailedImages(prev => (prev[url] ? prev : { ...prev, [url]: true }));
+  }, []);
+
+  const renderCityCard = useCallback(
+    ({ item, index }) => (
       <CityCardItem
+        cellWidth={numColumns === 2 ? cellWidth : undefined}
         item={item}
         index={index}
         isDarkMode={isDarkMode}
-        failedImages={failedImages}
-        setFailedImages={setFailedImages}
+        coverFailed={!!failedImages[item.cover_image_url]}
+        onCoverError={handleCoverError}
         onSelectCity={handleOpenCity}
       />
-    );
-  };
+    ),
+    // handleOpenCity only reads navigation and route
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [numColumns, cellWidth, isDarkMode, failedImages, handleCoverError, navigation, route],
+  );
 
   const renderListEmpty = () => {
     if (isLoading && citiesData.length === 0) {
@@ -589,16 +646,24 @@ export const CityList = ({ navigation, route }) => {
   
       <View style={styles.listArea}>
         <Animated.FlatList
-          data={filteredCities}
-          keyExtractor={item => item.city}
+          // numColumns cannot change on a live list, so a new key rebuilds it when the window changes
+          key={`city-cols-${numColumns}`}
+          numColumns={numColumns}
+          columnWrapperStyle={numColumns === 2 ? styles.cityColumnRow : undefined}
+          data={visibleCities}
+          keyExtractor={keyOfCity}
           renderItem={renderCityCard}
           ListHeaderComponent={renderListHeader}
           ListEmptyComponent={renderListEmpty}
+          ListFooterComponent={renderListFooter}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.6}
           contentContainerStyle={styles.flatListContent}
           showsVerticalScrollIndicator={false}
-          initialNumToRender={8}
-          maxToRenderPerBatch={10}
-          windowSize={5}
+          initialNumToRender={10}
+          maxToRenderPerBatch={12}
+          updateCellsBatchingPeriod={40}
+          windowSize={9}
           keyboardShouldPersistTaps="handled"
           style={styles.flatListFlex}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
@@ -1108,6 +1173,16 @@ const styles = StyleSheet.create({
   cityCardAnimatedWrap: {
     marginHorizontal: 0,
   },
+  // Tablet: two cities per row. The cell sets the width, so the card drops its side margins.
+  cityColumnRow: {
+    paddingHorizontal: s(16),
+    columnGap: s(14),
+    alignItems: 'stretch',
+  },
+  cityCardTwoUp: {
+    flex: 1,
+    marginHorizontal: 0,
+  },
   cityCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1237,6 +1312,21 @@ const styles = StyleSheet.create({
   },
   flatListFlex: {
     flex: 1,
+  },
+  loadMoreFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: s(8),
+    paddingVertical: vs(16),
+  },
+  loadMoreText: {
+    fontSize: ms(12),
+    color: '#6B6485',
+    fontFamily: theme.typography.fontFamily.medium,
+  },
+  loadMoreTextDark: {
+    color: '#A8A0C0',
   },
   flatListContent: {
     paddingBottom: vs(12),

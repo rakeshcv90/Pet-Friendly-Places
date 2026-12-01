@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Image, Animated, Easing, StyleSheet } from 'react-native';
+import { View, Text, Image, Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import Feather from 'react-native-vector-icons/Feather';
@@ -19,10 +19,29 @@ export const URBANIA_FEATURES = [
 ];
 
 const VAN_WIDTH = s(205);
-const VAN_HEIGHT = (VAN_WIDTH * 458) / 1000;
+const VAN_RATIO = 458 / 1000;
+const VAN_HEIGHT = VAN_WIDTH * VAN_RATIO;
 const DASH = s(12);
 const GAP = s(9);
-const DASH_COUNT = Math.ceil(VAN_WIDTH / (DASH + GAP)) + 2;
+
+// On a tablet the banner is over a thousand points wide, so the phone-size van is lost in a corner.
+// From this window width the van, its road and its wind streaks are drawn this much bigger.
+export const TABLET_MIN_WIDTH = 600;
+export const TABLET_VAN_GROW = 1.3;
+
+// The size of the van scene for a given growth: every part of the scene is drawn from these numbers
+const sceneSize = grow => {
+  const width = VAN_WIDTH * grow;
+  const dash = DASH * grow;
+  const gap = GAP * grow;
+  return {
+    width,
+    height: width * VAN_RATIO,
+    dash,
+    gap,
+    dashCount: Math.ceil(width / (dash + gap)) + 2,
+  };
+};
 
 const useLoop = (duration, { easing = Easing.linear, yoyo = false } = {}) => {
   const value = useRef(new Animated.Value(0)).current;
@@ -36,33 +55,34 @@ const useLoop = (duration, { easing = Easing.linear, yoyo = false } = {}) => {
   return value;
 };
 
-const Road = () => {
+const Road = ({ size }) => {
   const move = useLoop(520);
   return (
     <View style={styles.road} pointerEvents="none" testID="urbania-road">
       <Animated.View
         style={[
           styles.dashes,
+          { gap: size.gap },
           {
             transform: [
               {
                 translateX: move.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [-(DASH + GAP), 0],
+                  outputRange: [-(size.dash + size.gap), 0],
                 }),
               },
             ],
           },
         ]}>
-        {Array.from({ length: DASH_COUNT }, (_, index) => (
-          <View key={index} style={styles.dash} />
+        {Array.from({ length: size.dashCount }, (_, index) => (
+          <View key={index} style={[styles.dash, { width: size.dash }]} />
         ))}
       </Animated.View>
     </View>
   );
 };
 
-const Streak = ({ top, width, duration, delay }) => {
+const Streak = ({ top, width, duration, delay, vanWidth }) => {
   const run = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -97,7 +117,7 @@ const Streak = ({ top, width, duration, delay }) => {
             {
               translateX: run.interpolate({
                 inputRange: [0, 1],
-                outputRange: [-(width + s(10)), VAN_WIDTH + s(10)],
+                outputRange: [-(width + s(10)), vanWidth + s(10)],
               }),
             },
           ],
@@ -114,10 +134,13 @@ const STREAKS = [
   { top: '92%', width: s(20), duration: 700, delay: 450 },
 ];
 
-const WindStreaks = () => (
-  <View pointerEvents="none" style={styles.streaks} testID="urbania-wind">
+const WindStreaks = ({ size, grow }) => (
+  <View
+    pointerEvents="none"
+    style={[styles.streaks, { width: size.width, height: size.height }]}
+    testID="urbania-wind">
     {STREAKS.map(streak => (
-      <Streak key={streak.top} {...streak} />
+      <Streak key={streak.top} {...streak} width={streak.width * grow} vanWidth={size.width} />
     ))}
   </View>
 );
@@ -149,8 +172,9 @@ const Rumble = ({ children }) => {
 
 // The van driving in, with wind streaks and a moving road: the Home banner and the booking history
 // page show the same scene
-export const UrbaniaVanScene = ({ style }) => {
+export const UrbaniaVanScene = ({ style, grow = 1 }) => {
   const drive = useRef(new Animated.Value(0)).current;
+  const size = sceneSize(grow);
 
   useEffect(() => {
     Animated.spring(drive, {
@@ -168,6 +192,7 @@ export const UrbaniaVanScene = ({ style }) => {
       testID="urbania-van-scene"
       style={[
         styles.vanWrap,
+        { width: size.width },
         style,
         {
           opacity: drive,
@@ -177,27 +202,98 @@ export const UrbaniaVanScene = ({ style }) => {
           ],
         },
       ]}>
-      <WindStreaks />
+      <WindStreaks size={size} grow={grow} />
       <Rumble>
-        <View style={styles.van}>
+        <View style={[styles.van, { width: size.width, height: size.height }]}>
           <Image
             testID="urbania-van"
             source={theme.images.urbaniaVan}
-            style={styles.vanImage}
+            style={[styles.vanImage, { width: size.width, height: size.height }]}
             resizeMode="contain"
             accessibilityLabel="Travel With Tails and Rubicon pet-friendly Urbania van"
           />
         </View>
       </Rumble>
-      <Road />
+      <Road size={size} />
     </Animated.View>
   );
 };
 
 export const UrbaniaBanner = ({ onBookNow }) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const isTablet = windowWidth >= TABLET_MIN_WIDTH;
+  const grow = isTablet ? TABLET_VAN_GROW : 1;
   const pulse = useLoop(1100, { easing: Easing.inOut(Easing.sin), yoyo: true });
   const nudge = useLoop(650, { easing: Easing.inOut(Easing.quad), yoyo: true });
   const glowDrift = useLoop(3600, { easing: Easing.inOut(Easing.sin), yoyo: true });
+
+  const pillBlock = (
+    <Enter index={0}>
+      <View style={styles.pill}>
+        <Ionicons name="paw" size={ms(10)} color="#D0291E" />
+        <Text style={styles.pillText} numberOfLines={1}>
+          NEWLY LAUNCHED
+        </Text>
+      </View>
+    </Enter>
+  );
+  const titleBlock = (
+    <Enter index={1}>
+      <Text style={[styles.title, isTablet && styles.titleWide]}>
+        Road trips are better together
+      </Text>
+    </Enter>
+  );
+  const subtitleBlock = (
+    <Enter index={2}>
+      <Text style={styles.subtitle}>Pet-friendly Urbania from Gurugram</Text>
+    </Enter>
+  );
+  const featuresBlock = (
+    <View style={styles.features}>
+      {URBANIA_FEATURES.map((feature, index) => (
+        <Enter key={feature.label} index={3 + index}>
+          <View style={styles.feature}>
+            <Ionicons name={feature.icon} size={ms(12)} color="#FFE4D6" />
+            <Text style={styles.featureText}>{feature.label}</Text>
+          </View>
+        </Enter>
+      ))}
+    </View>
+  );
+  const bottomBlock = (
+    <Enter index={7}>
+      <View style={styles.bottomRow}>
+        <Animated.View
+          style={[
+            styles.offer,
+            {
+              transform: [
+                { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) },
+              ],
+            },
+          ]}>
+          <Ionicons name="pricetag" size={ms(12)} color={DARK_RED} />
+          <Text style={styles.offerText}>10% off for pet parents</Text>
+        </Animated.View>
+        <BouncyPressable
+          testID="urbania-book"
+          activeScale={0.93}
+          onPress={onBookNow}
+          style={styles.book}>
+          <Text style={styles.bookText}>Book Now</Text>
+          <Animated.View
+            style={{
+              transform: [
+                { translateX: nudge.interpolate({ inputRange: [0, 1], outputRange: [0, s(3)] }) },
+              ],
+            }}>
+            <Feather name="arrow-right" size={ms(14)} color={DARK_RED} />
+          </Animated.View>
+        </BouncyPressable>
+      </View>
+    </Enter>
+  );
 
   return (
     <View style={styles.card} testID="urbania-banner">
@@ -225,70 +321,21 @@ export const UrbaniaBanner = ({ onBookNow }) => {
       />
       <View pointerEvents="none" style={styles.glowSmall} />
 
-      <View style={styles.top}>
+      {/* Pill, headline and subtitle beside the van. On a tablet the subtitle joins the text next to
+          the van, so the banner stays short: the pills and the button go underneath, full width. */}
+      <View testID={isTablet ? 'urbania-banner-wide' : undefined} style={styles.top}>
         <View style={styles.topText}>
-          <Enter index={0}>
-            <View style={styles.pill}>
-              <Ionicons name="paw" size={ms(10)} color="#D0291E" />
-              <Text style={styles.pillText} numberOfLines={1}>
-                NEWLY LAUNCHED
-              </Text>
-            </View>
-          </Enter>
-          <Enter index={1}>
-            <Text style={styles.title}>Road trips are better together</Text>
-          </Enter>
+          {pillBlock}
+          {titleBlock}
+          {isTablet ? subtitleBlock : null}
         </View>
 
-        <UrbaniaVanScene />
+        <UrbaniaVanScene grow={grow} />
       </View>
 
-      <Enter index={2}>
-        <Text style={styles.subtitle}>Pet-friendly Urbania from Gurugram</Text>
-      </Enter>
-
-      <View style={styles.features}>
-        {URBANIA_FEATURES.map((feature, index) => (
-          <Enter key={feature.label} index={3 + index}>
-            <View style={styles.feature}>
-              <Ionicons name={feature.icon} size={ms(12)} color="#FFE4D6" />
-              <Text style={styles.featureText}>{feature.label}</Text>
-            </View>
-          </Enter>
-        ))}
-      </View>
-
-      <Enter index={7}>
-        <View style={styles.bottomRow}>
-          <Animated.View
-            style={[
-              styles.offer,
-              {
-                transform: [
-                  { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) },
-                ],
-              },
-            ]}>
-            <Ionicons name="pricetag" size={ms(12)} color={DARK_RED} />
-            <Text style={styles.offerText}>10% off for pet parents</Text>
-          </Animated.View>
-          <BouncyPressable
-            testID="urbania-book"
-            activeScale={0.93}
-            onPress={onBookNow}
-            style={styles.book}>
-            <Text style={styles.bookText}>Book Now</Text>
-            <Animated.View
-              style={{
-                transform: [
-                  { translateX: nudge.interpolate({ inputRange: [0, 1], outputRange: [0, s(3)] }) },
-                ],
-              }}>
-              <Feather name="arrow-right" size={ms(14)} color={DARK_RED} />
-            </Animated.View>
-          </BouncyPressable>
-        </View>
-      </Enter>
+      {isTablet ? null : subtitleBlock}
+      {featuresBlock}
+      {bottomBlock}
     </View>
   );
 };
@@ -359,6 +406,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontFamily: theme.typography.fontFamily.extraBold,
   },
+  // Tablet: the headline has the room to be bigger
+  titleWide: { fontSize: s(22), lineHeight: s(26) },
   subtitle: {
     marginTop: s(2),
     fontSize: s(11.5),

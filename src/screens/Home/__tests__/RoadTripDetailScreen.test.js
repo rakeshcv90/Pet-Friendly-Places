@@ -112,3 +112,31 @@ describe('RoadTripDetailScreen: the destination card', () => {
     expect(getByTestId('road-trip-destination').props.accessibilityRole).toBe('button');
   });
 });
+
+describe('RoadTripDetailScreen: stops with the same sequence number', () => {
+  it('renders every stop without a duplicate-key warning, as on Delhi to Rishikesh', () => {
+    const stop = (sequenceOrder, name, km) => ({
+      sequenceOrder,
+      distanceFromOriginKm: km,
+      listing: { name, city: 'Rishikesh', slug: name },
+    });
+    mockDetail = detail('');
+    mockDetail.data.stops = [
+      stop(2, 'Gajraula Stop', 120),
+      stop(4, 'Laxman Jhula Hosteller', 240),
+      stop(4, 'Sirasu Bridge Bank', 252),
+      stop(5, 'Upper Tapovan Hosteller', 240),
+      stop(5, 'Aureva Shaantam', 255),
+    ];
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { getAllByText } = render(<RoadTripDetailScreen navigation={navigation} route={route} />);
+
+    ['Laxman Jhula Hosteller', 'Sirasu Bridge Bank', 'Upper Tapovan Hosteller', 'Aureva Shaantam'].forEach(
+      name => expect(getAllByText(new RegExp(name)).length).toBeGreaterThan(0),
+    );
+    const keyWarnings = errors.mock.calls.filter(call => /same key/.test(String(call[0])));
+    errors.mockRestore();
+    expect(keyWarnings).toHaveLength(0);
+  });
+});
